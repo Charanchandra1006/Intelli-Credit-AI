@@ -8,11 +8,13 @@ export function RiskGauge({
   defaultProb,
   fraudRisk,
   topFactors,
+  creditRating,
 }: {
   score: number;
   defaultProb: number;
   fraudRisk: string;
   topFactors: string[];
+  creditRating?: string;
 }) {
   const getColor = (s: number) => {
     if (s <= 40) return "#22c55e";
@@ -74,6 +76,16 @@ export function RiskGauge({
       </div>
 
       <div className="mt-6 space-y-4">
+        {creditRating && (
+          <div className="flex justify-between items-center py-2 border-b border-slate-100">
+            <span className="text-sm font-medium text-slate-600">
+              Credit Rating
+            </span>
+            <span className="text-sm font-bold text-slate-900 border rounded px-2 py-0.5 bg-blue-50 text-blue-700">
+              {creditRating}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between items-center py-2 border-b border-slate-100">
           <span className="text-sm font-medium text-slate-600">
             Default Probability

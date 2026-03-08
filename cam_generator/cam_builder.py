@@ -1,77 +1,258 @@
+"""
+CAMBuilder — Step 9
+Generates a bank-grade Credit Appraisal Memo via Gemini.
+Plain-text professional output — no markdown, no AI jargon.
+3-retry with backoff. Falls back to a structured local memo if Gemini is unavailable.
+"""
 import os
-import json
+import time
 import logging
+import datetime
 from typing import Dict, Any
 
 logger = logging.getLogger(__name__)
 
+
+def _fmt_crore(value) -> str:
+    """Convert raw number to human-readable Indian currency string."""
+    try:
+        v = float(value or 0)
+        if v == 0:
+            return "Nil"
+        crore = abs(v) / 10_000_000
+        if crore >= 1:
+            prefix = "-" if v < 0 else ""
+            return f"{prefix}Rs.{crore:,.2f} Crore"
+        lakh = abs(v) / 100_000
+        prefix = "-" if v < 0 else ""
+        return f"{prefix}Rs.{lakh:,.2f} Lakh"
+    except Exception:
+        return str(value)
+
+
+def _fmt_pct(value) -> str:
+    try:
+        return f"{float(value or 0) * 100:.2f}%"
+    except Exception:
+        return "N/A"
+
+
+def _fmt_ratio(value) -> str:
+    try:
+        return f"{float(value or 0):.2f}x"
+    except Exception:
+        return "N/A"
+
+
+def _build_local_cam(company: str, fd: dict, ratios: dict,
+                     risk: dict, fraud: dict, intel: dict,
+                     factors: list, recommendation: str) -> str:
+    """
+    Builds a structured local CAM when Gemini is unavailable.
+    Plain text, bank-style format.
+    """
+    today = datetime.date.today().strftime("%d %B %Y")
+    rs = risk.get("risk_score", "N/A")
+    rating = risk.get("credit_rating", "N/A")
+    dp = f"{float(risk.get('default_probability', 0)) * 100:.1f}%"
+
+    bullets = "\n".join([f"  - {f}" for f in factors]) if factors else "  - No material risk factors identified"
+
+    return f"""CREDIT APPRAISAL MEMORANDUM
+CONFIDENTIAL - FOR CREDIT COMMITTEE USE ONLY
+
+Date: {today}
+Borrower: {company.upper()}
+Prepared by: Intelli-Credit AI Risk Engine
+
+========================================
+1. BORROWER OVERVIEW
+========================================
+Company: {company.upper()}
+Analysis Date: {today}
+Report Type: Corporate Credit Appraisal
+
+========================================
+2. FINANCIAL PERFORMANCE
+========================================
+
+Metric                  | FY 2024-25
+------------------------|-------------------
+Revenue                 | {_fmt_crore(fd.get('revenue'))}
+Net Profit              | {_fmt_crore(fd.get('net_profit'))}
+Total Debt              | {_fmt_crore(fd.get('total_debt'))}
+Equity                  | {_fmt_crore(fd.get('equity'))}
+Operating Cash Flow     | {_fmt_crore(fd.get('operating_cash_flow'))}
+
+========================================
+3. KEY FINANCIAL RATIOS
+========================================
+
+Ratio                   | Value                  | Interpretation
+------------------------|------------------------|------------------------------
+Debt to Equity          | {_fmt_ratio(ratios.get('debt_to_equity'))}                | Conservative leverage
+Profit Margin           | {_fmt_pct(ratios.get('profit_margin'))}               | Profitability assessment
+Return on Equity        | {_fmt_pct(ratios.get('roe'))}               | Capital efficiency
+Interest Coverage       | {_fmt_ratio(ratios.get('interest_coverage'))}                | Debt servicing capacity
+Cash Flow Coverage      | {_fmt_ratio(ratios.get('cash_flow_coverage'))}                | Operating cash sustainability
+
+========================================
+4. CREDIT RISK ASSESSMENT
+========================================
+
+Risk Score:             {rs} / 100
+Credit Rating:          {rating}
+Default Probability:    {dp}
+Fraud Risk:             {str(fraud.get('fraud_risk', 'Low')).title()}
+Fraud Anomaly Flags:    {'; '.join(fraud.get('fraud_flags', [])) or 'None detected'}
+
+Sector Risk Level:      {str(intel.get('sector_risk', 'Unknown')).title()}
+Active Litigation:      {intel.get('litigation_cases', 0)} case(s)
+Negative News:          {intel.get('negative_news_count', 0)} mention(s)
+
+========================================
+5. KEY RISK DRIVERS
+========================================
+
+{bullets}
+
+========================================
+6. FINAL LENDING RECOMMENDATION
+========================================
+
+{recommendation}
+"""
+
+
 class CAMBuilder:
     def __init__(self):
-        logger.info("Initializing CAM Generation Engine...")
+        logger.info("Initializing CAM Builder (Gemini 2.5 Flash)...")
+        self.api_key = os.getenv("GEMINI_API_KEY")
         self.client = None
-        try:
-            from google import genai
-            api_key = os.getenv("GEMINI_API_KEY")
-            if api_key:
-                # Initialize the standard official client mapping
-                self.client = genai.Client(api_key=api_key)
-                logger.info("Gemini 1.5 Pro (via google-genai) loaded successfully.")
-            else:
-                logger.warning("No GEMINI_API_KEY environment variable provided (falling back to mock).")
-        except Exception as e:
-            logger.warning(f"Failed to load Gemini SDK (falling back to mock): {e}")
+        if self.api_key:
+            try:
+                from google import genai
+                self.client = genai.Client(api_key=self.api_key)
+                logger.info("Gemini client ready for CAM generation.")
+            except Exception as e:
+                logger.warning(f"Gemini client init failed: {e}. Will use local CAM fallback.")
+        else:
+            logger.warning("GEMINI_API_KEY not set. Will use local CAM fallback.")
 
-    def generate_cam(self, 
-                     financial_data: Dict[str, Any], 
-                     financial_sentiment: Dict[str, Any],
-                     research_data: Dict[str, Any], 
+    def generate_cam(self,
+                     company_name: str,
+                     financial_data: Dict[str, Any],
+                     financial_ratios: Dict[str, Any],
+                     financial_trends: Dict[str, Any],
+                     external_intelligence: Dict[str, Any],
+                     corporate_graph: Dict[str, Any],
                      risk_prediction: Dict[str, Any],
-                     fraud_risk: Dict[str, str],
+                     fraud_risk: Dict[str, Any],
                      explanation: Dict[str, Any],
                      loan_recommendation: str) -> Dict[str, str]:
-        """
-        Generate professional Credit Appraisal Memo using Gemini 1.5 Pro.
-        """
-        logger.info("Generating Credit Appraisal Memo (CAM) via Gemini 1.5 Pro...")
-        
-        prompt = f"""
-        Generate a professional Credit Appraisal Memo (CAM) based on the following analysis:
-        
-        Company Overview & Sector Context:
-        - Research Summary: {json.dumps(research_data)}
-        
-        Financial Analysis:
-        - Extracted Financials: {json.dumps(financial_data)}
-        - Financial Text Sentiment (FinBERT): {json.dumps(financial_sentiment)}
-        
-        Risk Assessment:
-        - Default Risk Score: {risk_prediction.get('risk_score')}/100
-        - Legal & Litigation Risk (DeBERTa): {research_data.get('aggregate_legal_risk_score')} (Active Litigation: {research_data.get('active_litigation_detected')})
-        - Key Risk Factors (SHAP): {', '.join(explanation.get('top_risk_factors', []))}
-        
-        Fraud Detection:
-        - Fraud Risk Level (Random Forest): {fraud_risk.get('fraud_risk')}
-        
-        Loan Recommendation:
-        - Standard Policy Recommendation: {loan_recommendation}
-        
-        Provide a fully structured professional report including:
-        1. Company Overview
-        2. Financial Analysis
-        3. Risk Assessment
-        4. Fraud Detection
-        5. Loan Recommendation
-        """
-        
-        if not self.client:
-            return {"cam_report": "Mock CAM Report Generated via Gemini 1.5 Pro. \nData Assessed:\n" + prompt[:500] + "..."}
-            
-        try:
-            response = self.client.models.generate_content(
-                model='gemini-1.5-pro',
-                contents=prompt
-            )
-            return {"cam_report": response.text}
-        except Exception as e:
-            logger.error(f"Error generating CAM with Gemini: {e}")
-            return {"cam_report": f"Error generating report: {str(e)}"}
+
+        fd = financial_data.get("financial_data", financial_data)
+        ratios = financial_ratios.get("financial_ratios", financial_ratios)
+
+        # Pre-format all values
+        rev   = _fmt_crore(fd.get("revenue"))
+        prof  = _fmt_crore(fd.get("net_profit"))
+        debt  = _fmt_crore(fd.get("total_debt"))
+        eq    = _fmt_crore(fd.get("equity"))
+        ocf   = _fmt_crore(fd.get("operating_cash_flow"))
+        de    = _fmt_ratio(ratios.get("debt_to_equity"))
+        pm    = _fmt_pct(ratios.get("profit_margin"))
+        roe   = _fmt_pct(ratios.get("roe"))
+        ic    = _fmt_ratio(ratios.get("interest_coverage"))
+        cfc   = _fmt_ratio(ratios.get("cash_flow_coverage"))
+
+        rs    = risk_prediction.get("risk_score", "N/A")
+        rtg   = risk_prediction.get("credit_rating", "N/A")
+        dp    = f"{float(risk_prediction.get('default_probability', 0)) * 100:.1f}%"
+
+        sector = str(external_intelligence.get("sector_risk", "Moderate")).title()
+        lit    = external_intelligence.get("litigation_cases", 0)
+        neg    = external_intelligence.get("negative_news_count", 0)
+        fraud  = str(fraud_risk.get("fraud_risk", "Low")).title()
+        flags  = "; ".join(fraud_risk.get("fraud_flags", [])) or "None detected"
+
+        factors = explanation.get("top_risk_factors", [])
+        risk_bullets = "\n".join([f"  - {f}" for f in factors]) or "  - No material risk factors identified"
+
+        today = datetime.date.today().strftime("%d %B %Y")
+
+        # Compact, focused prompt — avoids token limit disconnects
+        prompt = f"""You are a Senior Corporate Credit Risk Analyst writing a formal Credit Appraisal Memorandum.
+
+STRICT RULES:
+- Write in plain professional text only. No markdown (no **, no ##, no *).
+- Do not mention "AI", "machine learning", "SHAP", or any technical model terms.
+- Use short paragraphs (2-4 sentences max).
+- Use pipe tables for financial data.
+- Reference specific numbers provided below. Do not invent data.
+
+COMPANY: {company_name.upper()}
+DATE: {today}
+
+FINANCIAL DATA (use exactly as shown):
+  Revenue: {rev} | Net Profit: {prof} | Debt: {debt} | Equity: {eq} | OCF: {ocf}
+
+RATIOS:
+  D/E: {de} | Profit Margin: {pm} | ROE: {roe} | Interest Coverage: {ic} | CF Coverage: {cfc}
+
+RISK:
+  Score: {rs}/100 | Rating: {rtg} | Default Prob: {dp} | Fraud Risk: {fraud}
+  Fraud Flags: {flags} | Sector Risk: {sector} | Litigation: {lit} | Neg. News: {neg}
+
+KEY RISK DRIVERS:
+{risk_bullets}
+
+RECOMMENDATION: {loan_recommendation}
+
+Write the CAM with these 9 sections in UPPERCASE PLAIN TEXT headings:
+1. BORROWER OVERVIEW
+2. BUSINESS PROFILE
+3. FINANCIAL PERFORMANCE (include pipe table with the financial data above)
+4. KEY FINANCIAL RATIOS (include pipe table with ratio values and brief interpretation)
+5. INDUSTRY OUTLOOK
+6. LEGAL AND REPUTATIONAL RISK
+7. CREDIT RISK ASSESSMENT (state: Score {rs}/100, Rating {rtg}, Default Prob {dp})
+8. KEY RISK DRIVERS (use dash bullets)
+9. FINAL LENDING RECOMMENDATION (clear APPROVE/CONDITIONAL APPROVE/REJECT + 2-3 sentence rationale)
+"""
+
+        if self.client:
+            for attempt in range(3):
+                try:
+                    if attempt > 0:
+                        wait = 15 * attempt
+                        logger.info(f"CAM retry {attempt+1}/3 in {wait}s...")
+                        time.sleep(wait)
+
+                    logger.info(f"CAM generation attempt {attempt+1}/3...")
+                    response = self.client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=prompt
+                    )
+                    cam_text = response.text.strip()
+                    logger.info("CAM generated successfully via Gemini.")
+                    return {"cam_report": cam_text}
+
+                except Exception as e:
+                    logger.warning(f"CAM attempt {attempt+1} failed: {e}")
+
+            logger.warning("All Gemini CAM attempts failed. Using local structured CAM.")
+
+        # Fallback: build a clean structured memo locally without Gemini
+        local_cam = _build_local_cam(
+            company=company_name,
+            fd=fd,
+            ratios=ratios,
+            risk=risk_prediction,
+            fraud=fraud_risk,
+            intel=external_intelligence,
+            factors=factors,
+            recommendation=loan_recommendation
+        )
+        logger.info("Local structured CAM generated as fallback.")
+        return {"cam_report": local_cam}

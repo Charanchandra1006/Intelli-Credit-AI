@@ -1,9 +1,18 @@
 export type FinancialData = {
   revenue?: number;
-  profit?: number;
+  net_profit?: number;
   total_debt?: number;
-  assets?: number;
-  liabilities?: number;
+  equity?: number;
+  operating_cash_flow?: number;
+  [key: string]: any;
+};
+
+export type FinancialRatios = {
+  debt_to_equity?: number;
+  profit_margin?: number;
+  roe?: number;
+  interest_coverage?: number;
+  cash_flow_coverage?: number;
   [key: string]: any;
 };
 
@@ -24,12 +33,16 @@ export type ResearchResults = {
 
 export type CreditAnalysisResult = {
   financial_data: FinancialData;
+  financial_ratios?: FinancialRatios;
   financial_sentiment: FinancialSentiment;
   research_results: ResearchResults;
   legal_risk_score: number;
   risk_score: number;
   default_probability: number;
   fraud_risk: string;
+  fraud_flags?: string[];
   top_risk_factors: string[];
   cam_report: string;
+  credit_rating: string;
+  loan_recommendation?: string;
 };

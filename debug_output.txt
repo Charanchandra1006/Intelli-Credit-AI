@@ -1,0 +1,7 @@
+Opening: Annual-Report-2024-25.pdf
+Traceback (most recent call last):
+  File "d:\AI_Engine\debug_pages.py", line 16, in <module>
+    doc = fitz.open(file_path)
+  File "C:\Users\chara\anaconda3\Lib\site-packages\pymupdf\__init__.py", line 3006, in __init__
+    raise FileNotFoundError(f"no such file: '{filename}'")
+pymupdf.FileNotFoundError: no such file: 'Annual-Report-2024-25.pdf'

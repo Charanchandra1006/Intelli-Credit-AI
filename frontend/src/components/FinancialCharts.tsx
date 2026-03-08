@@ -8,10 +8,18 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
-  Legend,
 } from "recharts";
 import { FinancialData, FinancialSentiment } from "@/types/analysis";
 import { TrendingUp, FileText } from "lucide-react";
+
+// Smart formatter: auto-scales to Cr / Lakh / K based on magnitude
+function formatAmount(val: number): string {
+  const abs = Math.abs(val);
+  if (abs >= 10_000_000) return `₹${(val / 10_000_000).toFixed(2)} Cr`;
+  if (abs >= 100_000) return `₹${(val / 100_000).toFixed(2)} L`;
+  if (abs >= 1_000) return `₹${(val / 1_000).toFixed(2)} K`;
+  return `₹${val.toFixed(0)}`;
+}
 
 export function FinancialCharts({
   financialData,
@@ -20,12 +28,26 @@ export function FinancialCharts({
   financialData: FinancialData;
   sentiment: FinancialSentiment;
 }) {
+  // Use net_profit (new field), fallback to profit (old field) for compatibility
+  const netProfit = financialData.net_profit ?? financialData.profit ?? 0;
+  const equity = financialData.equity ?? 0;
+  const revenue = financialData.revenue ?? 0;
+  const totalDebt = financialData.total_debt ?? 0;
+  const ocf = financialData.operating_cash_flow ?? 0;
+
   const chartData = [
-    { name: "Revenue", value: financialData.revenue },
-    { name: "Profit", value: financialData.profit },
-    { name: "Assets", value: financialData.assets },
-    { name: "Liabilities", value: financialData.liabilities },
-    { name: "Total Debt", value: financialData.total_debt },
+    { name: "Revenue", value: revenue },
+    { name: "Net Profit", value: netProfit },
+    { name: "Equity", value: equity },
+    { name: "Total Debt", value: totalDebt },
+    { name: "Op. CF", value: ocf },
+  ].filter((d) => d.value !== 0);
+
+  const summaryCards = [
+    { label: "Revenue", val: revenue },
+    { label: "Net Profit", val: netProfit },
+    { label: "Total Debt", val: totalDebt },
+    { label: "Equity", val: equity },
   ];
 
   return (
@@ -38,17 +60,9 @@ export function FinancialCharts({
       </div>
 
       <div className="p-6">
+        {/* Summary cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-          {[
-            { label: "Revenue", val: financialData.revenue },
-            { label: "Net Profit", val: financialData.profit },
-            { label: "Total Debt", val: financialData.total_debt },
-            {
-              label: "Equity",
-              val:
-                (financialData.assets || 0) - (financialData.liabilities || 0),
-            },
-          ].map((item, i) => (
+          {summaryCards.map((item, i) => (
             <div
               key={i}
               className="border border-slate-200 rounded-lg p-4 bg-slate-50"
@@ -56,18 +70,23 @@ export function FinancialCharts({
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
                 {item.label}
               </p>
-              <p className="text-xl font-bold text-slate-800">
-                ${((item.val || 0) / 1000000).toFixed(1)}M
+              <p
+                className={`text-lg font-bold ${
+                  item.val < 0 ? "text-rose-600" : "text-slate-800"
+                }`}
+              >
+                {item.val !== 0 ? formatAmount(item.val) : "Nil"}
               </p>
             </div>
           ))}
         </div>
 
+        {/* Bar chart */}
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={chartData}
-              margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+              margin={{ top: 10, right: 10, left: 10, bottom: 0 }}
             >
               <CartesianGrid
                 strokeDasharray="3 3"
@@ -76,32 +95,32 @@ export function FinancialCharts({
               />
               <XAxis
                 dataKey="name"
-                tick={{ fontSize: 12, fill: "#64748b" }}
+                tick={{ fontSize: 11, fill: "#64748b" }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(val) => `$${val / 1000000}M`}
-                tick={{ fontSize: 12, fill: "#64748b" }}
+                tickFormatter={(val) => formatAmount(val)}
+                tick={{ fontSize: 11, fill: "#64748b" }}
                 axisLine={false}
                 tickLine={false}
+                width={80}
               />
               <Tooltip
                 cursor={{ fill: "#f8fafc" }}
-                formatter={(value: number) =>
-                  `$${(value / 1000000).toFixed(2)}M`
-                }
+                formatter={(value: number) => [formatAmount(value), "Amount"]}
               />
               <Bar
                 dataKey="value"
                 fill="#3b82f6"
                 radius={[4, 4, 0, 0]}
-                maxBarSize={50}
+                maxBarSize={60}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
 
+        {/* FinBERT Sentiment */}
         <div className="mt-8 pt-6 border-t border-slate-100">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-1 mb-4">
             <FileText className="w-4 h-4" /> FinBERT NLP Sentiment

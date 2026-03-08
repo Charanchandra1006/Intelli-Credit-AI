@@ -1,55 +1,44 @@
-import pandas as pd
-import numpy as np
-import json
+"""
+FinancialFeatureEngineer
+Lightweight feature vector computation for fraud detection.
+Operates on real extracted values only.
+"""
 import logging
 from typing import Dict, Any
 
+logger = logging.getLogger(__name__)
+
+
 class FinancialFeatureEngineer:
     def __init__(self):
-        logging.info("Initializing Financial Feature Engineering Module...")
+        logger.info("Initializing Financial Feature Engineer...")
 
     def compute_features(self, financial_data: Dict[str, Any]) -> Dict[str, float]:
         """
-        Computes financial metrics used for credit risk modeling.
+        Computes a lightweight feature vector from extracted financial data.
+        Used as input to fraud detection and compatibility layer.
         """
-        try:
-            revenue = financial_data.get("revenue", 1)
-            profit = financial_data.get("profit", 0)
-            total_debt = financial_data.get("total_debt", 0)
-            assets = financial_data.get("assets", 1)
-            # Extracted liabilities or approximated if missing
-            liabilities = financial_data.get("liabilities", total_debt)
-            
-            equity = assets - liabilities if (assets - liabilities) != 0 else 1
-            
-            debt_equity_ratio = total_debt / equity
-            profit_margin = profit / revenue
-            
-            # Simulated variables for those missing explicit inputs
-            revenue_growth = 0.05 
-            current_ratio = 1.8
-            cash_flow_stability = 0.8
-            
-            features = {
-                "debt_equity_ratio": round(debt_equity_ratio, 2),
-                "profit_margin": round(profit_margin, 2),
-                "revenue_growth": round(revenue_growth, 2),
-                "current_ratio": round(current_ratio, 2),
-                "cash_flow_stability": round(cash_flow_stability, 2)
-            }
-            return features
-        except Exception as e:
-            logging.error(f"Error computing features: {e}")
-            return {}
+        data = financial_data.get("financial_data", financial_data)
 
-if __name__ == "__main__":
-    engineer = FinancialFeatureEngineer()
-    sample_data = {
-        "revenue": 85000000,
-        "profit": 12000000,
-        "total_debt": 42000000,
-        "assets": 90000000,
-        "liabilities": 62000000
-    }
-    features = engineer.compute_features(sample_data)
-    print(json.dumps(features, indent=2))
+        revenue = float(data.get("revenue") or 1)
+        net_profit = float(data.get("net_profit") or 0)
+        total_debt = float(data.get("total_debt") or 0)
+        equity = float(data.get("equity") or 1)
+        ocf = float(data.get("operating_cash_flow") or 0)
+
+        profit_margin = net_profit / revenue if revenue else 0
+        debt_equity_ratio = total_debt / equity if equity else 0
+        ocf_margin = ocf / revenue if revenue else 0
+
+        features = {
+            "revenue": revenue,
+            "net_profit": net_profit,
+            "total_debt": total_debt,
+            "equity": equity,
+            "operating_cash_flow": ocf,
+            "profit_margin": round(profit_margin, 4),
+            "debt_equity_ratio": round(debt_equity_ratio, 4),
+            "ocf_margin": round(ocf_margin, 4),
+        }
+        logger.info(f"Feature vector computed: {features}")
+        return features

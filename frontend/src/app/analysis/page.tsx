@@ -83,6 +83,7 @@ export default function AnalysisDashboard() {
             defaultProb={data.default_probability}
             fraudRisk={data.fraud_risk}
             topFactors={data.top_risk_factors}
+            creditRating={data.credit_rating}
           />
           <ResearchInsights data={data.research_results} />
         </div>
