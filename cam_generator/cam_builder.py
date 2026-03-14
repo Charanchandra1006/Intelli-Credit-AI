@@ -221,27 +221,31 @@ Write the CAM with these 9 sections in UPPERCASE PLAIN TEXT headings:
 9. FINAL LENDING RECOMMENDATION (clear APPROVE/CONDITIONAL APPROVE/REJECT + 2-3 sentence rationale)
 """
 
-        if self.client:
-            for attempt in range(3):
-                try:
-                    if attempt > 0:
-                        wait = 15 * attempt
-                        logger.info(f"CAM retry {attempt+1}/3 in {wait}s...")
-                        time.sleep(wait)
+        GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
 
-                    logger.info(f"CAM generation attempt {attempt+1}/3...")
+        if self.client:
+            for model_name in GEMINI_MODELS:
+                try:
+                    logger.info(f"CAM generation using model: {model_name}")
                     response = self.client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model=model_name,
                         contents=prompt
                     )
                     cam_text = response.text.strip()
-                    logger.info("CAM generated successfully via Gemini.")
+                    logger.info(f"CAM generated successfully via {model_name}.")
                     return {"cam_report": cam_text}
 
                 except Exception as e:
-                    logger.warning(f"CAM attempt {attempt+1} failed: {e}")
+                    err_str = str(e)
+                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        logger.warning(f"CAM: {model_name} quota exhausted → trying next model")
+                        time.sleep(3)
+                        continue
+                    logger.warning(f"CAM: {model_name} failed: {e}")
+                    break   # Non-429 error — jump to local fallback
 
-            logger.warning("All Gemini CAM attempts failed. Using local structured CAM.")
+            logger.warning("All Gemini models failed for CAM. Using local structured fallback.")
+
 
         # Fallback: build a clean structured memo locally without Gemini
         local_cam = _build_local_cam(

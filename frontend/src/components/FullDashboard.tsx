@@ -1,0 +1,776 @@
+"use client";
+
+import { CreditAnalysisResult, ReconciliationItem } from "@/types/analysis";
+import { CAMViewer } from "@/components/CAMViewer";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
+} from "recharts";
+import {
+  ShieldCheck,
+  TrendingUp,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Info,
+  Building2,
+  Users,
+  Layers,
+  IndianRupee,
+  FileText,
+  Scale,
+  Activity,
+  Clock,
+  Percent,
+  BadgeCheck,
+  AlertOctagon,
+} from "lucide-react";
+
+// ── Helpers ─────────────────────────────────────────────────────────────
+const fmtNum = (n: number | undefined | null) => {
+  if (n === undefined || n === null || isNaN(n)) return "—";
+  const abs = Math.abs(n);
+  if (abs >= 1e12) return `₹${(n / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `₹${(n / 1e9).toFixed(2)}B`;
+  if (abs >= 1e7) return `₹${(n / 1e7).toFixed(2)} Cr`;
+  if (abs >= 1e5) return `₹${(n / 1e5).toFixed(2)} L`;
+  return `₹${n.toLocaleString()}`;
+};
+
+const fmtPct = (n: number | undefined | null) =>
+  n !== undefined && n !== null ? `${(n * 100).toFixed(2)}%` : "—";
+
+const fmtRatio = (n: number | undefined | null) =>
+  n !== undefined && n !== null ? n.toFixed(2) : "—";
+
+function StatusBadge({
+  status,
+  size = "sm",
+}: {
+  status: string;
+  size?: "sm" | "lg";
+}) {
+  const map: Record<string, string> = {
+    OK: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    SAFE: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    APPROVE: "bg-emerald-600 text-white border-emerald-600",
+    WARNING: "bg-amber-50 text-amber-700 border-amber-200",
+    MODERATE: "bg-amber-50 text-amber-700 border-amber-200",
+    "CONDITIONAL APPROVAL": "bg-amber-500 text-white border-amber-500",
+    FLAG: "bg-red-50 text-red-700 border-red-200",
+    "HIGH RISK": "bg-red-50 text-red-700 border-red-200",
+    RISKY: "bg-red-50 text-red-700 border-red-200",
+    REJECT: "bg-red-600 text-white border-red-600",
+    HIGH: "bg-red-100 text-red-700 border-red-200",
+    MEDIUM: "bg-amber-100 text-amber-700 border-amber-200",
+    LOW: "bg-emerald-100 text-emerald-700 border-emerald-200",
+  };
+  const cls =
+    map[status?.toUpperCase()] ??
+    "bg-slate-100 text-slate-600 border-slate-200";
+  return (
+    <span
+      className={`inline-flex items-center border rounded-full font-semibold tracking-wide
+      ${size === "lg" ? "text-sm px-4 py-1.5" : "text-xs px-2.5 py-0.5"} ${cls}`}
+    >
+      {status}
+    </span>
+  );
+}
+
+function SectionCard({
+  title,
+  icon,
+  children,
+  className = "",
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden ${className}`}
+    >
+      <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100 bg-slate-50/60">
+        <span className="text-indigo-500">{icon}</span>
+        <h2 className="text-sm font-bold text-slate-700 tracking-wide uppercase">
+          {title}
+        </h2>
+      </div>
+      <div className="p-6">{children}</div>
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  sub,
+  color = "indigo",
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  color?: string;
+}) {
+  const colors: Record<string, string> = {
+    indigo: "text-indigo-600",
+    emerald: "text-emerald-600",
+    amber: "text-amber-600",
+    red: "text-red-600",
+    slate: "text-slate-600",
+  };
+  return (
+    <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+      <p className="text-xs text-slate-500 font-medium mb-1">{label}</p>
+      <p className={`text-2xl font-bold ${colors[color] ?? colors.indigo}`}>
+        {value}
+      </p>
+      {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+// ── Main Dashboard ───────────────────────────────────────────────────────
+export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
+  const fd = data.financial_data ?? {};
+  const ratios = data.financial_ratios ?? {};
+  const sent = data.financial_sentiment ?? {
+    positive: 0,
+    neutral: 0,
+    negative: 0,
+  };
+  const research = data.research_results ?? {};
+  const recon = data.reconciliation;
+  const afford = data.affordability;
+  const dec = data.decision;
+  const profile = data.company_profile;
+  const segs = data.segments ?? [];
+  const mgmt = data.management ?? [];
+
+  // Risk score color
+  const riskColor =
+    data.risk_score < 30 ? "emerald" : data.risk_score < 60 ? "amber" : "red";
+
+  // Bar chart data
+  const barData = [
+    { name: "Revenue", value: (fd.revenue ?? 0) / 1e7 },
+    { name: "Net Profit", value: (fd.net_profit ?? 0) / 1e7 },
+    { name: "EBITDA", value: (fd.ebitda ?? 0) / 1e7 },
+    { name: "Total Debt", value: (fd.total_debt ?? 0) / 1e7 },
+    { name: "Equity", value: (fd.equity ?? fd.net_worth ?? 0) / 1e7 },
+  ].filter((d) => d.value !== 0);
+
+  const BAR_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
+
+  // Sentiment pie
+  const pieData = [
+    { name: "Positive", value: sent.positive ?? 0 },
+    { name: "Neutral", value: sent.neutral ?? 0 },
+    { name: "Negative", value: sent.negative ?? 0 },
+  ].filter((d) => d.value > 0);
+  const PIE_COLORS = ["#10b981", "#94a3b8", "#ef4444"];
+
+  return (
+    <div className="space-y-6">
+      {/* ── S1: Credit Risk Overview ─────────────────────────────────────────── */}
+      <SectionCard
+        title="Credit Risk Overview"
+        icon={<ShieldCheck className="w-4 h-4" />}
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <MetricCard
+            label="Risk Score"
+            value={`${data.risk_score ?? "—"} / 100`}
+            sub="Lower is better"
+            color={riskColor}
+          />
+          <MetricCard
+            label="Credit Rating"
+            value={data.credit_rating ?? "—"}
+            color="indigo"
+          />
+          <MetricCard
+            label="Default Probability"
+            value={
+              data.default_probability != null
+                ? `${(data.default_probability * 100).toFixed(1)}%`
+                : "—"
+            }
+            color={riskColor}
+          />
+          <MetricCard
+            label="Fraud Risk"
+            value={data.fraud_risk ?? "—"}
+            color={
+              data.fraud_risk?.toUpperCase() === "HIGH"
+                ? "red"
+                : data.fraud_risk?.toUpperCase() === "MEDIUM"
+                  ? "amber"
+                  : "emerald"
+            }
+          />
+        </div>
+
+        {/* Risk score bar */}
+        <div className="mt-5">
+          <div className="flex justify-between text-xs text-slate-400 mb-1.5">
+            <span>Safe (0)</span>
+            <span>Moderate (50)</span>
+            <span>High Risk (100)</span>
+          </div>
+          <div className="relative h-3 bg-gradient-to-r from-emerald-200 via-amber-200 to-red-200 rounded-full">
+            <div
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 bg-white border-2 border-indigo-500 rounded-full shadow"
+              style={{ left: `${data.risk_score ?? 0}%` }}
+            />
+          </div>
+          <p className="text-center text-xs text-slate-500 mt-2">
+            Risk Score: {data.risk_score}/100 — {data.loan_recommendation}
+          </p>
+        </div>
+      </SectionCard>
+
+      {/* ── S2: Financial Health ──────────────────────────────────────────────── */}
+      <SectionCard
+        title="Financial Health"
+        icon={<TrendingUp className="w-4 h-4" />}
+      >
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 mb-6">
+          {[
+            { label: "Revenue", v: fmtNum(fd.revenue) },
+            { label: "Net Profit", v: fmtNum(fd.net_profit) },
+            { label: "EBITDA", v: fmtNum(fd.ebitda) },
+            { label: "Total Debt", v: fmtNum(fd.total_debt) },
+            { label: "Equity", v: fmtNum(fd.equity ?? fd.net_worth) },
+            { label: "Oper. Cash Flow", v: fmtNum(fd.operating_cash_flow) },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="bg-slate-50 border border-slate-100 rounded-xl p-3 text-center"
+            >
+              <p className="text-[10px] text-slate-400 font-medium mb-0.5">
+                {item.label}
+              </p>
+              <p className="text-sm font-bold text-slate-800">{item.v}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Financial ratios */}
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 mb-6">
+          {[
+            { label: "D/E Ratio", v: fmtRatio(ratios.debt_to_equity) },
+            { label: "Profit Margin", v: fmtPct(ratios.profit_margin) },
+            { label: "ROE", v: fmtPct(ratios.roe) },
+            {
+              label: "Interest Coverage",
+              v: fmtRatio(ratios.interest_coverage),
+            },
+            {
+              label: "Revenue Growth",
+              v:
+                ratios.revenue_growth != null
+                  ? fmtPct(ratios.revenue_growth)
+                  : "N/A",
+            },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="bg-indigo-50 border border-indigo-100 rounded-xl p-3 text-center"
+            >
+              <p className="text-[10px] text-indigo-400 font-medium mb-0.5">
+                {item.label}
+              </p>
+              <p className="text-sm font-bold text-indigo-700">{item.v}</p>
+            </div>
+          ))}
+        </div>
+
+        {barData.length > 0 && (
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={barData} barSize={36}>
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 11, fill: "#94a3b8" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tick={{ fontSize: 10, fill: "#94a3b8" }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) => `₹${v}Cr`}
+              />
+              <Tooltip
+                formatter={(v: number) => [`₹${v.toFixed(2)} Cr`, ""]}
+                contentStyle={{
+                  borderRadius: 8,
+                  fontSize: 12,
+                  border: "1px solid #e2e8f0",
+                }}
+              />
+              {barData.map((_, i) => (
+                <Bar
+                  key={i}
+                  dataKey="value"
+                  fill={BAR_COLORS[i % BAR_COLORS.length]}
+                  radius={[4, 4, 0, 0]}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </SectionCard>
+
+      {/* ── S3: Data Integrity / Reconciliation ──────────────────────────────── */}
+      {recon && (
+        <SectionCard
+          title="Data Integrity Check — Reconciliation"
+          icon={<Scale className="w-4 h-4" />}
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-xs text-slate-400 font-semibold">
+                  <th className="text-left pb-3 pr-4">Field</th>
+                  <th className="text-right pb-3 pr-4">CAF Declared</th>
+                  <th className="text-right pb-3 pr-4">PDF Extracted</th>
+                  <th className="text-right pb-3 pr-4">Variance</th>
+                  <th className="text-right pb-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {recon.items.map((item: ReconciliationItem, i: number) => (
+                  <tr
+                    key={i}
+                    className="hover:bg-slate-50/50 transition-colors"
+                  >
+                    <td className="py-3 pr-4 font-medium text-slate-700">
+                      {item.field}
+                    </td>
+                    <td className="py-3 pr-4 text-right text-slate-600">
+                      {fmtNum(item.caf_value)}
+                    </td>
+                    <td className="py-3 pr-4 text-right text-slate-600">
+                      {fmtNum(item.pdf_value)}
+                    </td>
+                    <td
+                      className={`py-3 pr-4 text-right font-medium
+                      ${
+                        item.status === "FLAG"
+                          ? "text-red-600"
+                          : item.status === "WARNING"
+                            ? "text-amber-600"
+                            : "text-emerald-600"
+                      }`}
+                    >
+                      {item.difference_pct}
+                    </td>
+                    <td className="py-3 text-right">
+                      <StatusBadge status={item.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-4 flex items-center gap-3">
+            <span className="text-sm font-semibold text-slate-600">
+              Fraud Risk Level:
+            </span>
+            <StatusBadge status={recon.fraud_level} />
+          </div>
+
+          {recon.fraud_flags.length > 0 && (
+            <div className="mt-3 bg-red-50 border border-red-100 rounded-xl p-4 space-y-1.5">
+              {recon.fraud_flags.map((f, i) => (
+                <div
+                  key={i}
+                  className="flex items-start gap-2 text-sm text-red-700"
+                >
+                  <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-400" />
+                  <span>{f}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
+      )}
+
+      {/* ── S4: Loan Affordability ─────────────────────────────────────────────  */}
+      {afford && data.caf_data && (
+        <SectionCard
+          title="Loan Affordability Analysis"
+          icon={<IndianRupee className="w-4 h-4" />}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
+            <MetricCard
+              label="Loan Amount"
+              value={fmtNum(data.caf_data.requested_loan_amount)}
+            />
+            <MetricCard
+              label="Monthly EMI"
+              value={fmtNum(afford.emi)}
+              sub={`${data.caf_data.tenure_months}mo tenure`}
+            />
+            <MetricCard
+              label="Annual Rate"
+              value={`${data.caf_data.interest_rate_percent ?? "—"}%`}
+            />
+            <MetricCard
+              label="Collateral"
+              value={fmtNum(data.caf_data.collateral_value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="rounded-xl border p-4 text-center">
+              <p className="text-xs text-slate-400 font-medium mb-1">DSCR</p>
+              <p className="text-2xl font-bold text-slate-800">
+                {afford.dscr?.toFixed(2)}
+              </p>
+              <StatusBadge status={afford.dscr_status} />
+              <p className="text-[10px] text-slate-400 mt-1.5">
+                {afford.dscr_status === "SAFE"
+                  ? ">1.5 — strong serviceability"
+                  : afford.dscr_status === "MODERATE"
+                    ? "1.2-1.5 — adequate"
+                    : afford.dscr_status === "RISKY"
+                      ? "1.0-1.2 — tight"
+                      : "<1.0 — cannot service"}
+              </p>
+            </div>
+            <div className="rounded-xl border p-4 text-center">
+              <p className="text-xs text-slate-400 font-medium mb-1">
+                Loan-to-Value
+              </p>
+              <p className="text-2xl font-bold text-slate-800">
+                {((afford.ltv ?? 0) * 100).toFixed(1)}%
+              </p>
+              <StatusBadge status={afford.ltv_status} />
+              <p className="text-[10px] text-slate-400 mt-1.5">
+                {afford.ltv_status === "SAFE"
+                  ? "<60% — well secured"
+                  : afford.ltv_status === "MODERATE"
+                    ? "60-80% — adequate cover"
+                    : ">80% — undercollateralised"}
+              </p>
+            </div>
+            <div className="rounded-xl border p-4 text-center">
+              <p className="text-xs text-slate-400 font-medium mb-1">
+                Post-Loan D/EBITDA
+              </p>
+              <p className="text-2xl font-bold text-slate-800">
+                {afford.debt_to_ebitda?.toFixed(1)}x
+              </p>
+              <StatusBadge
+                status={
+                  afford.debt_to_ebitda > 6
+                    ? "HIGH RISK"
+                    : afford.debt_to_ebitda > 4
+                      ? "MODERATE"
+                      : "SAFE"
+                }
+              />
+            </div>
+            <div className="rounded-xl border p-4 text-center">
+              <p className="text-xs text-slate-400 font-medium mb-1">
+                Annual Debt Service
+              </p>
+              <p className="text-2xl font-bold text-slate-800">
+                {fmtNum(afford.annual_debt_service)}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1.5">EMI × 12</p>
+            </div>
+          </div>
+        </SectionCard>
+      )}
+
+      {/* ── S5: Credit Decision ───────────────────────────────────────────────── */}
+      {dec && (
+        <SectionCard
+          title="Credit Decision Panel"
+          icon={<BadgeCheck className="w-4 h-4" />}
+        >
+          <div className="flex flex-col items-center py-4 gap-5">
+            <div
+              className={`rounded-2xl px-10 py-5 text-center border-2
+              ${
+                dec.credit_decision === "APPROVE"
+                  ? "bg-emerald-50 border-emerald-200"
+                  : dec.credit_decision === "REJECT"
+                    ? "bg-red-50 border-red-200"
+                    : "bg-amber-50 border-amber-200"
+              }`}
+            >
+              {dec.credit_decision === "APPROVE" ? (
+                <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-2" />
+              ) : dec.credit_decision === "REJECT" ? (
+                <XCircle className="w-12 h-12 text-red-500 mx-auto mb-2" />
+              ) : (
+                <AlertOctagon className="w-12 h-12 text-amber-500 mx-auto mb-2" />
+              )}
+              <p className="text-3xl font-black tracking-tight">
+                {dec.credit_decision === "APPROVE"
+                  ? "APPROVED"
+                  : dec.credit_decision === "REJECT"
+                    ? "REJECTED"
+                    : "CONDITIONAL APPROVAL"}
+              </p>
+            </div>
+            <p className="text-sm text-slate-500 text-center max-w-lg">
+              {dec.decision_rationale}
+            </p>
+
+            <div className="grid grid-cols-3 gap-4 w-full max-w-lg">
+              <div className="text-center">
+                <p className="text-xs text-slate-400 mb-1">Data Integrity</p>
+                <StatusBadge status={recon?.fraud_level ?? "LOW"} />
+              </div>
+              <div className="text-center">
+                <p className="text-xs text-slate-400 mb-1">Affordability</p>
+                <StatusBadge status={dec.dscr_status} />
+              </div>
+              <div className="text-center">
+                <p className="text-xs text-slate-400 mb-1">Collateral</p>
+                <StatusBadge status={dec.ltv_status} />
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+      )}
+
+      {/* ── S6: Legal & Sentiment Intelligence ───────────────────────────────── */}
+      <SectionCard
+        title="Legal & Sentiment Intelligence"
+        icon={<Activity className="w-4 h-4" />}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <MetricCard
+                label="Litigation Cases"
+                value={String(research.litigation_cases ?? 0)}
+                color={research.litigation_cases > 0 ? "red" : "emerald"}
+              />
+              <MetricCard
+                label="Negative News"
+                value={String(research.negative_news ?? 0)}
+                color={research.negative_news > 3 ? "red" : "slate"}
+              />
+            </div>
+            <MetricCard
+              label="Sector Outlook"
+              value={(research.sector_outlook ?? "Unknown")
+                .toString()
+                .toUpperCase()}
+              color={
+                research.sector_outlook === "high"
+                  ? "red"
+                  : research.sector_outlook === "moderate"
+                    ? "amber"
+                    : "emerald"
+              }
+            />
+            {data.top_risk_factors?.length > 0 && (
+              <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 space-y-1.5">
+                <p className="text-xs font-bold text-amber-700 mb-2">
+                  Key Risk Factors
+                </p>
+                {data.top_risk_factors.map((f, i) => (
+                  <div
+                    key={i}
+                    className="flex items-start gap-2 text-xs text-amber-800"
+                  >
+                    <Info className="w-3 h-3 mt-0.5 flex-shrink-0" />
+                    <span>{f}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {pieData.length > 0 && (
+            <div>
+              <p className="text-xs text-slate-400 font-medium mb-3 text-center">
+                Sentiment Breakdown
+              </p>
+              <ResponsiveContainer width="100%" height={180}>
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={45}
+                    outerRadius={70}
+                    dataKey="value"
+                  >
+                    {pieData.map((_, i) => (
+                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
+                  <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </SectionCard>
+
+      {/* ── Enterprise AI & Due Diligence ──────────────────────────────────── */}
+      {(data.circular_trading || data.gst_analysis || data.early_warning_signals) && (
+        <SectionCard
+          title="Enterprise AI Analytics"
+          icon={<ShieldCheck className="w-4 h-4" />}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
+            <MetricCard
+              label="GST Variance"
+              value={data.gst_analysis?.variance_pct != null ? `${data.gst_analysis.variance_pct}%` : "—"}
+              color={data.gst_analysis?.variance_pct > 10 ? "red" : "emerald"}
+            />
+            <MetricCard
+              label="Circular Trading Risk"
+              value={data.circular_trading?.circular_trading_risk || "—"}
+              color={data.circular_trading?.circular_trading_risk === "HIGH" ? "red" : "emerald"}
+            />
+            <MetricCard
+              label="Pledged Shares"
+              value={data.shareholding_pattern?.pledged_shares_pct != null ? `${data.shareholding_pattern.pledged_shares_pct}%` : "—"}
+              color={data.shareholding_pattern?.pledged_shares_pct > 40 ? "red" : "indigo"}
+            />
+            <MetricCard
+              label="Cash Flow Risk Score"
+              value={data.bank_statement_analysis?.cash_flow_risk_score != null ? String(data.bank_statement_analysis.cash_flow_risk_score) : "—"}
+              color={data.bank_statement_analysis?.cash_flow_risk_score > 60 ? "red" : "amber"}
+            />
+          </div>
+          
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {data.early_warning_signals && data.early_warning_signals.length > 0 && (
+              <div className="bg-red-50 border border-red-100 rounded-xl p-4">
+                <p className="text-xs font-bold text-red-700 mb-2 flex items-center gap-1">
+                  <AlertOctagon className="w-4 h-4" /> Early Warning Signals
+                </p>
+                <div className="space-y-1.5 flex flex-col">
+                  {data.early_warning_signals.map((sig, i) => (
+                    <span key={i} className="text-xs text-red-600 flex items-start gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1 shrink-0" /> {sig}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            
+            {data.monitoring_alert?.alert && (
+              <div className="bg-amber-50 border border-amber-100 rounded-xl p-4">
+                <p className="text-xs font-bold text-amber-700 mb-2 flex flex-row items-center gap-1">
+                  <Activity className="w-4 h-4" /> Continuous Monitoring Alert
+                </p>
+                <p className="text-sm font-semibold text-amber-900">{data.monitoring_alert.alert}</p>
+                <p className="text-xs text-amber-800 mt-1">{data.monitoring_alert.message}</p>
+              </div>
+            )}
+          </div>
+        </SectionCard>
+      )}
+
+      {/* ── Company Profile & Management (if CAF mode) ───────────────────────── */}
+      {(profile || segs.length > 0 || mgmt.length > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          {profile && (
+            <SectionCard
+              title="Company Profile"
+              icon={<Building2 className="w-4 h-4" />}
+            >
+              <div className="space-y-2.5 text-sm">
+                {[
+                  ["Name", profile.company_name],
+                  ["Industry", profile.industry],
+                  ["Headquarters", profile.headquarters],
+                  ["Year Established", profile.year_of_incorporation ?? "—"],
+                ].map(([k, v]) => (
+                  <div
+                    key={k}
+                    className="flex justify-between border-b border-slate-50 pb-2"
+                  >
+                    <span className="text-slate-400 font-medium">{k}</span>
+                    <span className="text-slate-700 font-semibold">{v}</span>
+                  </div>
+                ))}
+              </div>
+              {segs.length > 0 && (
+                <div className="mt-4">
+                  <p className="text-xs font-bold text-slate-500 mb-2 flex items-center gap-1">
+                    <Layers className="w-3.5 h-3.5" />
+                    Business Segments
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {segs.map((s, i) => (
+                      <span
+                        key={i}
+                        className="text-xs bg-indigo-50 text-indigo-600 border border-indigo-100 rounded-full px-3 py-0.5 font-medium"
+                      >
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </SectionCard>
+          )}
+
+          {mgmt.length > 0 && (
+            <SectionCard
+              title="Management Team"
+              icon={<Users className="w-4 h-4" />}
+            >
+              <div className="space-y-2">
+                {mgmt.slice(0, 8).map((m, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center gap-3 py-1.5 border-b border-slate-50"
+                  >
+                    <div className="w-7 h-7 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-xs font-bold">
+                      {m.name?.[0] ?? "?"}
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-slate-800">
+                        {m.name}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {m.designation}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+        </div>
+      )}
+
+      {/* ── S7: Credit Appraisal Memorandum ──────────────────────────────────── */}
+      {data.cam_report && (
+        <SectionCard
+          title="Credit Appraisal Memorandum"
+          icon={<FileText className="w-4 h-4" />}
+        >
+          <CAMViewer report={data.cam_report} />
+        </SectionCard>
+      )}
+    </div>
+  );
+}

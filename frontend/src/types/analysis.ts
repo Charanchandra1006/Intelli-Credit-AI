@@ -1,8 +1,10 @@
 export type FinancialData = {
   revenue?: number;
   net_profit?: number;
+  ebitda?: number;
   total_debt?: number;
   equity?: number;
+  net_worth?: number;
   operating_cash_flow?: number;
   [key: string]: any;
 };
@@ -11,8 +13,14 @@ export type FinancialRatios = {
   debt_to_equity?: number;
   profit_margin?: number;
   roe?: number;
+  roa?: number;
+  ebitda_margin?: number;
   interest_coverage?: number;
   cash_flow_coverage?: number;
+  debt_to_ebitda?: number;
+  current_ratio?: number;
+  quick_ratio?: number;
+  revenue_growth?: number | null;
   [key: string]: any;
 };
 
@@ -31,6 +39,58 @@ export type ResearchResults = {
   active_litigation_detected: boolean;
 };
 
+export type ReconciliationItem = {
+  field: string;
+  caf_value: number;
+  pdf_value: number;
+  difference_pct: string;
+  status: "OK" | "WARNING" | "FLAG" | "UNAVAILABLE";
+};
+
+export type Reconciliation = {
+  items: ReconciliationItem[];
+  fraud_flags: string[];
+  fraud_level: "LOW" | "MEDIUM" | "HIGH";
+};
+
+export type Affordability = {
+  emi: number;
+  annual_debt_service: number;
+  dscr: number;
+  dscr_status: "SAFE" | "MODERATE" | "RISKY" | "REJECT";
+  ltv: number;
+  ltv_status: "SAFE" | "MODERATE" | "HIGH RISK";
+  debt_after_loan: number;
+  debt_to_ebitda: number;
+};
+
+export type CreditDecision = {
+  fraud_flag: "LOW" | "MEDIUM" | "HIGH";
+  dscr: number;
+  dscr_status: string;
+  ltv: number;
+  ltv_status: string;
+  debt_to_ebitda: number;
+  credit_decision: "APPROVE" | "CONDITIONAL APPROVAL" | "REJECT";
+  decision_rationale: string;
+};
+
+export type CompanyProfile = {
+  company_name: string;
+  industry: string;
+  headquarters: string;
+  year_of_incorporation: number | null;
+};
+
+export type CAFData = {
+  declared_revenue: number;
+  declared_debt: number;
+  requested_loan_amount: number;
+  tenure_months: number;
+  interest_rate_percent: number;
+  collateral_value: number;
+};
+
 export type CreditAnalysisResult = {
   financial_data: FinancialData;
   financial_ratios?: FinancialRatios;
@@ -45,4 +105,27 @@ export type CreditAnalysisResult = {
   cam_report: string;
   credit_rating: string;
   loan_recommendation?: string;
+  request_id?: string;
+  // CAF-enhanced fields
+  caf_data?: CAFData;
+  company_profile?: CompanyProfile;
+  segments?: string[];
+  management?: { name: string; designation: string }[];
+  caf_risk_flags?: string[];
+  reconciliation?: Reconciliation;
+  affordability?: Affordability;
+  decision?: CreditDecision;
+  
+  // Enterprise Modules Out
+  gst_analysis?: any;
+  bank_statement_analysis?: any;
+  due_diligence_insights?: any;
+  mca_filings?: any;
+  litigation_intelligence?: any;
+  shareholding_pattern?: any;
+  circular_trading?: any;
+  early_warning_signals?: string[];
+  stress_testing?: any;
+  corporate_network?: any;
+  monitoring_alert?: any;
 };

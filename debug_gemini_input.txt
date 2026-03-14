@@ -1,201 +1,7 @@
---- Page 5 ---
-HSE EXPENDITURE 	
-(` crore)
-H987 CRORE
-BOOK VALUE PER SHARE 	
-(`)
-H1,058
-CONTRIBUTION TO NATIONAL EXCHEQUER
-(` crore)
-H1,77,173 CRORE
-DIVIDEND PER SHARE 	
-(`)
-H9
-Scaling New Horizons
-KEY PERFORMANCE INDICATORS
-REVENUE  	
-(` crore)
-H9,74,864 CRORE
-MARKET CAPITALISATION
-(` crore)
-H15,77,093 CRORE
-PROFIT AFTER TAX 	
-(` crore)
-H73,670 CRORE
-Strong revenue growth led by high energy prices 
-and robust growth in consumer businesses.
-Note: Market Capitalisation as on July 20, 2023, 
-ex-demerger of financial services undertaking post 
-price discovery thereof is J17,72,456 crore
-Record net profit led by strong operating 
-performance partially offset by higher  
-finance cost, depreciation and taxes.
-Higher retained earnings led to Y-o-Y increase in 
-net worth.
-Decrease in book value per share due to demerger 
-of Financial Services undertaking.
-Strong operating performance with all businesses  
-contributing to earnings growth.
-Consistent track record of increasing dividend 
-year on year.
-The debt to equity ratio impacted by higher debt 
-mainly due to working capital and translation 
-impact on foreign currency liabilities.
-RIL retained its position as one of the India’s 
-largest taxpayer and also the leading contributor 
-of customs and excise duty in the private sector.
-EARNINGS PER SHARE  	
-(`)
-H98.0
-NET WORTH 	
-(` crore)
-H6,68,880 CRORE
-DEBT EQUITY RATIO 	
-0.44
-FINANCIAL METRICS
-E
-S
-G  METRICS
-5,39,238
-7,88,743
-9,74,864
- 13,15,998
-17,81,841
-15,77,093
-53,739
-66,184
-73,670
-5,48,156
-6,45,127
-6,68,880
-1,086
-1,152
-1,058
-76.4
-7
-89.5
-8
-98.0
-9
-0.36
-1,35,468
-0.34
-1,88,012
-0.44
-1,77,173
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2022-23
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2021-22
-FY 2020-21
-FY 2020-21
-FY 2020-21
-FY 2020-21
-REGISTERED CUSTOMER BASE 
-RELIANCE RETAIL	
- 
-(million)
-249 MILLION
-156
-193
-249
-FY 2022-23
-FY 2021-22
-FY 2020-21
-FY 2020-21
-FY 2020-21
-FY 2020-21
-FY 2020-21
-DATA TRAFFIC	
-(billion GBs)
-113.3 BILLION GBs
-62.5
-91.4
-113.3
-FY 2022-23
-FY 2021-22
-FY 2020-21
-FY 2020-21
-NUMBER OF PATENTS GRANTED
-141
-OIL AND GAS  
-DOMESTIC PRODUCTION
-(BCFe)
-175.3 BCFe
-FY 2022-23
-FY 2021-22
-FY 2020-21
-126.6
-160.2
-175.3
-PERSON-HOURS OF TRAINING IMPARTED
-(crore)
-2.9+ CRORE
-CUMULATIVE REACH OF 
-RELIANCE FOUNDATION
-(crore people)
-6.95 CRORE (NO. OF PEOPLE)
-1.8+
-2.2+
-2.9+
-FY 2022-23
-FY 2021-22
-FY 2020-21
-4.5
-5.75
-6.95
-FY 2022-23
-FY 2021-22
-FY 2020-21
-592
-798
-987
-FY 2022-23
-FY 2021-22
-FY 2020-21
-→ READ MORE ON ESG PAGE 150
-O2C EXPORTS	
-(` crore)
-H3,39,811 CRORE
-1,45,143
-2,54,766
-3,39,811 
-FY 2022-23
-FY 2021-22
-FY 2020-21
-↗ 23.6%
-↗ 9.5%
-↗ 3.7%
-↗ 11.3%
-↗ 12.5%
-↗ 29%
-↘ 8.2%
-↗ 24%
-↗ 33.4%
-6
-7
-Corporate Overview      Management Review      Governance      Financial Statements
-Reliance Industries Limited
-Integrated Annual Report 2022-23
-
 --- Page 21 ---
 10-YEAR FINANCIAL HIGHLIGHTS
 CONSOLIDATED
-(` in crore, unless otherwise stated)
+( in crore, unless otherwise stated)
 US$ 
 million
 FY 
@@ -410,7 +216,7 @@ FY
 2014-15
 FY 
 2013-14
-Earnings Per Share* (`)
+Earnings Per Share* ()
  1.2 
 98.0
 89.5
@@ -422,7 +228,7 @@ Earnings Per Share* (`)
 101.0
 80.1
 76.5
-Turnover Per Share* (`)
+Turnover Per Share* ()
 17.5
 1,440.8
 1,165.7
@@ -434,7 +240,7 @@ Turnover Per Share* (`)
 994.9
 1,319.9
 1,518.4
-Book Value Per Share* (`)
+Book Value Per Share* ()
 12.9
 1,058.0
 1,152.1
@@ -507,7 +313,7 @@ ROCE (%)**
 12.8
 11.0
 In this Integrated Annual Report, $ denotes US$, unless otherwise stated 
-$1 = `82.17 (Exchange Rate as on 31.03.2023)
+$1 = 82.17 (Exchange Rate as on 31.03.2023)
 All figures for FY 2022-23 are excluding financial services
 * Adjusted for issue of Bonus Shares in FY 2017-18 in the ratio of 1:1
 ** Adjusted for CWIP and revaluation
@@ -516,7 +322,7 @@ All figures for FY 2022-23 are excluding financial services
 ##The disclosure of dividend payout is on actual payment basis post Ind AS implementation w.e.f. FY 2016-17
 Note: Above highlights are part of Management Discussion and Analysis Section
 STANDALONE
-(` in crore, unless otherwise stated)
+( in crore, unless otherwise stated)
 US$ 
 million
 FY 
@@ -705,7 +511,7 @@ FY
 2014-15
 FY 
 2013-14
-Earnings Per Share* (`) 
+Earnings Per Share* () 
 0.8
 63.6
 57.5
@@ -717,7 +523,7 @@ Earnings Per Share* (`)
 84.6
 70.2
 68.0
-Turnover Per Share* (`)
+Turnover Per Share* ()
 10.2
 835.6
 687.3
@@ -730,7 +536,7 @@ Turnover Per Share* (`)
 1,053.3
 1,241.7
 Book Value  
-Per Share* (`)
+Per Share* ()
 7.8
 639.1
 616.1
@@ -797,7 +603,7 @@ ROCE (%) **
 17.2
 12.7
 11.5
-$1 = `82.17 (Exchange Rate as on 31.03.2023) 
+$1 = 82.17 (Exchange Rate as on 31.03.2023) 
 All figures for FY 2022-23 are excluding financial services
 * Adjusted for issue of Bonus Shares in 2017-18 in the ratio of 1:1
 ** Adjusted for CWIP and revaluation
@@ -809,252 +615,111 @@ Corporate Overview      Management Review      Governance     
 Reliance Industries Limited
 Integrated Annual Report 2022-23
 
---- Page 25 ---
-Digital Services
-Performance Update
-Introduction of the new home 
-broadband “Back-up Plan” will help 
-expand the broadband market. Jio 
-also introduced a new set of postpaid 
-family plans – ‘Jio Plus’ bringing 
-the benefits of high-quality True 5G 
-connectivity to the masses.
-JPL powered the technology behind 
-streaming of FIFA World Cup, the 
-first ever Women’s Premier League 
-and the 16th Indian Premier League 
-garnering unprecedented viewership.
-	Domestic demand for oil, polymers 
-and polyesters showed a strong 
-growth. Lower product realisation 
-led to decline in polymer deltas by 
-15% - 32% on Y-o-Y basis. Domestic 
-Oil to Chemicals (O2C)
-Performance Update
-	Jio’s industry leading net subscriber 
-addition was 29.2 million for 
-FY 2022-23 with monthly churn 
-remaining stable at ~2%. 
-	ARPU increased 6.7% Y-o-Y in 
-quarter ending March 2023 due 
-to impact of tariff hike, better 
-subscriber mix and data add-ons. 
-	Jio network carried 113.3 Exabyte of 
-data on its network (+24 % Y-o-Y). 
-Jio continues to carry >55% of data 
-traffic in the country. 
-	Healthy subscriber additions across 
-mobility and homes, improvement 
-in ARPU and scale-up of digital 
-services drives JPL consolidated 
-revenue growth. 
-Strategic Update
-Jio extended the coverage of its 
-True5G services to over 2,300 cities/ 
-towns across India. Jio users in 
-these cities are invited to experience 
-unlimited data at up to 1 Gbps+ 
-speeds, under the Jio Welcome offer. 
-~60K 5G sites across 700MHz and 
-3500MHz bands are already deployed 
-and the pan-India rollout is on track to 
-be completed by December 2023.
-	The EBITDA was highest ever for 
-the segment despite the impact of 
-SAED of `6,648 crore. 
-	Revenue was driven by improved 
-transportation fuel cracks, feedstock 
-sourcing flexibility, ethane cracking 
-advantages and better average fuel 
-prices globally. 
-	Crude oil prices rose sharply with 
-Brent price averaging $96.2/bbl 
-	FY 2022-23 witnessed a rise 
-in demand for transportation 
-fuels with increase in travel and 
-normalisation of economic activities. 
-Oil and Gas E&P
-Performance Update
-	EBITDA grew 2.5x driven by 
-increased production and 
-improved realisation
-	Gas price realisation improved 
-to $10.6/MMBTU from $4.92/
-MMBTU last year in KG D6 block. 
-The CBM block saw increase in 
-price realisations to $21.63/MMBTU 
-from $6.82/MMBTU in FY 2021‑22. 
-Production (RIL share) was 
-175.3 BCFe for FY 2022-23.
-	Domestic production in FY 2022‑23 
-was at 10-year high with increased 
-production volumes in the 
-KG D6 block. 
-	This year witnessed 100% uptime in 
-operations and zero safety incident.
-Strategic Update 
-Production from the MJ field 
-commenced in 1Q FY 2023-24. 
-The KG D6 gas will account for 
-approximately 30% of India’s domestic 
-gas production at its peak capacity 
-of ~30 MMSCMD and will cater to 
-key sectors like CGD, power, fertiliser, 
-refiners, steel, glass, and ceramics 
-among others.
-downstream chemicals demand was 
-strong with highest ever domestic 
-sales for polymers even though 
-global demand remained soft. 
-	SAED levy on transportation fuels 
-impacted earnings adversely. 
-Strategic Update
-During the year, Reliance Polyester 
-Limited, the company’s wholly owned 
-subsidiary acquired the polyester 
-business segment of Shubhalakshami 
-Polyester Limited and Shubhlaxmi 
-Polytex Limited. Together along with 
-ACRE Ltd., Reliance completed the 
-acquisition of Sintex Industries Ltd.
-Media Business
-Performance Update
-Digital News portfolio continued to 
-be India’s #2 online news publisher, 
-and Movie production segment 
-delivered a strong slate of movies.
-Strategic Update
-Viacom18 entered into a strategic 
-partnership with Reliance, Bodhi Tree 
-Systems and Paramount Global, to 
-lead innovation and disruption in the 
-Indian M&E space and create one of 
-the largest TV and digital streaming 
-companies in the country.
-	The business navigated through a 
-difficult revenue environment and 
-economic headwinds to deliver 
-highest-ever operating revenue. 
-	Advertising revenue was impacted 
-by the economic slowdown and 
-high inflation which constrained 
-advertising budgets of companies 
-across sectors. Withdrawal of Colors 
-Rishtey from DD FreeDish, the Free-
-To-Air platform, also affected the 
-advertising revenue. 
-	The business made investments 
-in growth verticals – Sports and 
-Digital, which also had an impact 
-on profitability.
-	Sports segment made a grand 
-debut with IPL, FIFA World 
-Cup and Women’s Premier 
-League, establishing itself as the 
-leading destination for premium 
-sports content. 
-	Colors consolidated its #2 position 
-in the Hindi GEC space, TV 
-News network’s channels rose to 
-leadership status in key markets and 
-VALUE OF SERVICES
-((REVENUE) ` IN CRORE)
-1,00,166
-1,19,791
-FY 2022-23
-FY 2021-22
-REVENUE FROM OPERATIONS
-(` IN CRORE)
-85,122
-1,01,961
-FY 2022-23
-FY 2021-22
-EBITDA
-(` IN CRORE)
-40,268
-50,286
-FY 2022-23
-49.3%
-FY 2021-22
-90,287
-FY 2020-21
-  EBITDA Margin on Revenue from Operations
-76,642
-FY 2020-21
-34,035
-FY 2020-21
-47.3%
-44.4%
-VALUE OF SERVICES
-((REVENUE) ` IN CRORE)
-6,831
-7,266
-FY 2022-23
-FY 2021-22
-5,459
-FY 2020-21
-REVENUE FROM OPERATIONS
-(` IN CRORE)
-5,880
-6,223
-FY 2022-23
-FY 2021-22
-4,705
-FY 2020-21
-EBITDA
-(` IN CRORE)
-1,131
-236
-FY 2022-23
-3.8%
-FY 2021-22
-840
-FY 2020-21
-19.2%
-17.9%
-REVENUE
-(` IN CRORE)
-5,00,899
-5,94,650
-FY 2022-23
-FY 2021-22
-3,20,008
-FY 2020-21
-EBITDA
-(` IN CRORE)
-52,722
-62,075
-FY 2022-23
-10.4%
-FY 2021-22
-38,170
-FY 2020-21
-10.5%
-11.9%
-REVENUE
-(` IN CRORE)
-7,492
-16,508
-FY 2022-23
-FY 2021-22
-2,140
-FY 2020-21
-EBITDA
-(` IN CRORE)
-5,457
-13,589
-FY 2022-23
-82.3%
-FY 2021-22
-258
-FY 2020-21
-72.8%
-12.1%
-  EBITDA Margin on Revenue from Operations
-46
-47
+--- Page 133 ---
+CEO / CFO CERTIFICATE
+Under Regulation 17(8) of the Securities and Exchange Board of India  
+(Listing Obligations and Disclosure Requirements) Regulations, 2015
+To,
+The Board of Directors
+Reliance Industries Limited
+1.	
+We have reviewed financial statements and the cash flow statement of Reliance Industries Limited (“the Company”) 
+for the financial year ended March 31, 2023 and to the best of our knowledge and belief:
+	
+i.	
+these statements do not contain any materially untrue statement or omit any material fact or contain 
+statements that might be misleading;
+	
+ii.	
+these statements together present a true and fair view of the Company’s affairs and are in compliance with 
+existing accounting standards, applicable laws and regulations.
+2.	
+There are, to the best of our knowledge and belief, no transactions entered into by the Company during the year 
+which are fraudulent, illegal or violative of the Company’s Code of Conduct.
+3.	
+We accept responsibility for establishing and maintaining internal controls for financial reporting and we have 
+evaluated the effectiveness of Company’s internal control systems pertaining to financial reporting. We have not 
+come across any reportable deficiencies in the design or operation of such internal controls.
+4.	
+We have indicated to the Auditors and the Audit Committee that:
+	
+i.	
+there are no significant changes in internal controls over financial reporting during the year;
+	
+ii.	
+there are no significant changes in accounting policies during the year; and
+	
+iii.	
+there are no instances of significant fraud of which we have become aware.
+(Mukesh D. Ambani)	
+(Srikanth Venkatachari)
+Chairman and Managing Director	
+Chief Financial Officer
+Place: Mumbai
+Date: July 21, 2023
+Secretarial Audit Report of Material Subsidiaries
+Secretarial Audit Report of Jio Platforms Limited
+For the Financial Year ended March 31, 2023
+[Pursuant to Section 204(1) of the Companies Act, 2013 and Rule No. 9 of the Companies  
+(Appointment and Remuneration of Managerial Personnel) Rules, 2014]
+To
+The Members,
+Jio Platforms Limited
+Office - 101, Saffron, Nr. Centre Point
+Panchwati 5 Rasta, Ambawadi
+Ahmedabad, Gujarat 380006
+We have conducted the Secretarial Audit of the compliance of applicable statutory provisions and adherence to good 
+corporate practices by Jio Platforms Limited [CIN: U72900GJ2019PLC110816] (hereinafter called the ‘Company’) for 
+the financial year ended March 31, 2023 (hereinafter called the ‘period under audit’). Secretarial Audit was conducted 
+in a manner that provided us with a reasonable basis for evaluating the corporate conducts/statutory compliances and 
+expressing our opinion thereon.
+Based on our verification of the Company’s books, papers, minute books, forms and returns filed and other records 
+maintained by the Company and provided to us including through permitted access to the Company’s in-house portal as 
+also the information provided by the Company, its officers, agents and authorized representatives during the conduct of 
+audit, we hereby report that in our opinion, the Company has, during the period under audit, complied with the statutory 
+provisions listed hereunder and also that the Company has proper Board-processes and compliance-mechanism in place 
+to the extent, in the manner and subject to the reporting made hereinafter.
+We have examined the books, papers, minute books, forms and returns filed and other records maintained by the 
+Company for the period under audit according to the provisions of:
+i.	
+The Companies Act, 2013 (“the Act”) and the Rules framed thereunder;
+ii.	
+The Depositories Act, 1996 and the Regulations and Bye-laws framed thereunder; and
+iii.	
+Foreign Exchange Management Act, 1999 and the Rules and Regulations made thereunder to the extent of Foreign 
+Direct Investment and Overseas Direct Investments.
+We have also examined compliance by the Company with the Secretarial Standard on Meetings of Board of Directors and 
+its Committees (SS-1) and Secretarial Standard on General Meetings (SS-2) issued by the Institute of Company Secretaries 
+of India.
+During the period under audit, the Company has complied with the provisions of the Act, Rules, Regulations, Standards, 
+etc. mentioned above.
+During the period under audit, provisions of the following Acts, Rules and Regulations were not applicable to 
+the Company:
+i.	
+Foreign Exchange Management Act, 1999 and the Rules and Regulations made thereunder to the extent they relate 
+to External Commercial Borrowings;
+ii.	
+The Securities Contracts (Regulation) Act, 1956 and the Rules framed thereunder;
+iii.	
+The following Regulations and Guidelines prescribed under the Securities and Exchange Board of India Act, 1992:-
+	
+a)	
+The Securities and Exchange Board of India (Registrars to an Issue and Share Transfer Agents) Regulations, 1993 
+regarding the Act and dealing with clients;
+	
+b)	
+The Securities and Exchange Board of India (Listing Obligations and Disclosure Requirements) 
+Regulations, 2015;
+	
+c)	
+The Securities and Exchange Board of India (Substantial Acquisition of Shares and Takeovers) Regulations, 2011;
+	
+d)	
+The Securities and Exchange Board of India (Prohibition of Insider Trading) Regulations, 2015; *
 Corporate Overview      Management Review      Governance      Financial Statements
-MANAGEMENT DISCUSSION AND ANALYSIS → FINANCIAL PERFORMANCE & REVIEW
+CORPORATE GOVERNANCE REPORT
+262
+263
 Reliance Industries Limited
 Integrated Annual Report 2022-23
 
@@ -1532,4 +1197,236 @@ in Associates and Joint Ventures
 42	 Additional Information, as required under  
 Schedule III to the Companies Act, 2013,  
 of Enterprises Consolidated as Subsidiaries / 
-Associat
+Associates / Joint Ventures
+505
+43	 Other Statutory Information
+513
+44	 Significant Arrangements
+514
+45	 Events after the Reporting Period 
+514
+47	 Approval of Financial Statements 
+514
+Consolidated
+Independent Auditors’ Report 
+402
+Balance Sheet 
+412
+Statement of Profit and Loss 
+414
+Statement of Changes in Equity 
+416
+Statement of Cash Flow 
+418
+Notes to the Financial Statements 
+420
+1	
+Property, Plant and Equipment, Spectrum, 
+Other Intangible Assets, Capital Work-in-Progress, 
+Spectrum Under Development and Intangible 
+Assets Under Development 
+432
+2	
+Investments – Non-Current
+433
+3	
+Loans – Non-Current
+442
+4	
+Other Financials Assets – Non-Current
+442
+5	
+Deferred Tax 
+442
+6	
+Other Non-Current Assets 
+443
+7	
+Inventories 
+443
+8	
+Investments – Current 
+443
+9	
+Trade Receivables 
+444
+10	
+Cash and Cash Equivalents 
+445
+11	
+Other Financial Assets – Current 
+445
+12	
+Other Current Assets 
+445
+13	
+Taxation 
+445
+14	
+Share Capital 
+447
+15	
+Other Equity 
+448
+16	
+Borrowings – Non-Current 
+450
+17	
+Deferred Payment Liabilities 
+452
+18	
+Other Financial Liabilities – Non-Current 
+453
+19	
+Provisions – Non-Current 
+453
+20	 Borrowings – Current 
+453
+21	
+Trade Payables 
+454
+Standalone
+Independent Auditors’ Report
+ 308
+Balance Sheet	
+
+ 320
+Statement of Profit and Loss
+ 322
+Statement of Changes in Equity	 
+ 324
+Statement of Cash Flow	 
+ 326
+Notes to the Financial Statements
+ 328
+1	
+Property, Plant & Equipment, Intangible Assets, 
+Capital Work-in-Progress and  
+Intangible Assets Under Development
+338
+2	
+Investments – Non-Current 
+340
+3	
+Loans – Non-Current
+345
+4	
+Other Financials Assets – Non-Current
+349
+5	
+Other Non-Current Assets (Unsecured and  
+Considered Good)
+349
+6	
+Inventories
+350
+7	
+Investments – Current
+350
+8	
+Trade Receivables
+351
+9	
+Cash and Cash Equivalents
+352
+10	
+Loans – Current
+352
+11	
+Other Financial Assets – Current
+352
+12	
+Taxation
+352
+13	
+Other Current Assets 
+353
+14	
+Share Capital
+353
+15	
+Other Equity
+355
+16	
+Borrowings – Non-Current
+356
+17	
+Other Financial Liabilities – Non-Current
+358
+18	
+Provisions – Non-Current
+358
+19	
+Deferred Tax Liabilities (Net)
+358
+20	 Other Non-Current Liabilities
+358
+21	
+Borrowings – Current
+359
+22	 Trade Payables
+359
+23	 Other Financial Liabilities – Current
+360
+24	 Other Current Liabilities
+360
+25	 Provisions – Current
+361
+26	 Revenue from Operations
+361
+27	
+Other Income
+361
+28	 Changes in Inventories of Finished Goods,  
+Work‑in-Progress and Stock-in-Trade
+362
+29	 Employee Benefits Expense
+363
+30	 Finance Costs
+366
+31	
+Other Expenses
+366
+32	
+Exceptional Items (Net of Tax)
+367
+33	
+Discontinued Operations
+368
+34	 Earnings Per Share (EPS)
+368
+35	 Related Parties Disclosures
+369
+36	 Oil and Gas Disclosures
+388
+37	
+Contingent Liabilities and Commitments
+390
+38	 Capital Management
+391
+39	 Financial Instruments
+391
+40	 Segment Information
+398
+41	
+Details of loans given, investments made  
+and guarantee given covered u/s 186 (4)  
+of the Companies Act, 2013
+398
+42	 Ratio Analysis
+398
+43	 Details of Research and  
+Development Expenditure
+399
+44	 Significant Arrangements
+400
+45	 Other Statutory Information
+400
+46	 Events after the Reporting Period
+401
+48	 Approval of Financial Statements
+401
+
+--- Page 171 ---
+1 .	
+Property, Plant & Equipment, Intangible Assets, Capital 

@@ -1,14 +1,19 @@
 import { CreditAnalysisResult } from "@/types/analysis";
 
+const API_BASE = "http://localhost:8000";
+
 export const runCreditAnalysis = async (
   file: File,
   companyName: string,
+  requestId?: string,
 ): Promise<CreditAnalysisResult> => {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("company_name", companyName);
+  // Send the client-generated ID so backend registers progress under this exact ID
+  if (requestId) formData.append("request_id", requestId);
 
-  const response = await fetch("http://localhost:8000/analyze-company", {
+  const response = await fetch(`${API_BASE}/analyze-company`, {
     method: "POST",
     body: formData,
   });

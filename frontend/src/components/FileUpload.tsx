@@ -2,14 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  UploadCloud,
-  File as FileIcon,
-  Loader2,
-  AlertCircle,
-} from "lucide-react";
+import { UploadCloud, File as FileIcon, AlertCircle } from "lucide-react";
 import { runCreditAnalysis } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
+import { AnalysisProgress } from "@/components/AnalysisProgress";
 
 export function FileUpload() {
   const router = useRouter();
@@ -17,6 +13,7 @@ export function FileUpload() {
   const [companyName, setCompanyName] = useState("");
   const [isHovering, setIsHovering] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [requestId, setRequestId] = useState<string>("");
   const [error, setError] = useState("");
 
   const handleDrop = (e: React.DragEvent) => {
@@ -34,13 +31,11 @@ export function FileUpload() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError("");
     const selectedFile = e.target.files?.[0];
-    if (selectedFile) {
-      if (selectedFile.type !== "application/pdf") {
-        setError("Please upload a valid PDF document.");
-        return;
-      }
-      setFile(selectedFile);
+    if (selectedFile?.type !== "application/pdf") {
+      setError("Please upload a valid PDF document.");
+      return;
     }
+    if (selectedFile) setFile(selectedFile);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -50,22 +45,43 @@ export function FileUpload() {
       return;
     }
 
+    // Generate a request_id upfront so we can start polling immediately
+    const reqId = crypto.randomUUID().replace(/-/g, "");
+    setRequestId(reqId);
     setIsUploading(true);
     setError("");
 
     try {
-      const result = await runCreditAnalysis(file, companyName);
+      const result = await runCreditAnalysis(file, companyName, reqId);
       queryClient.setQueryData(["creditAnalysis", companyName], result);
-
       if (typeof window !== "undefined") {
         localStorage.setItem("current_analysis_company", companyName);
       }
       router.push("/analysis");
-    } catch (err) {
-      setError("Analysis failed. Please try again.");
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        "Analysis failed. Please check the document and try again.";
+      setError(msg);
       setIsUploading(false);
+      setRequestId("");
     }
   };
+
+  // Show progress tracker overlay during analysis
+  if (isUploading && requestId) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-white border rounded-xl shadow-sm p-6 text-center">
+          <p className="text-sm font-semibold text-slate-700 mb-1">
+            Analysing: <span className="text-indigo-600">{companyName}</span>
+          </p>
+          <p className="text-xs text-slate-400">{file?.name}</p>
+        </div>
+        <AnalysisProgress requestId={requestId} onComplete={() => {}} />
+      </div>
+    );
+  }
 
   return (
     <form
@@ -79,6 +95,7 @@ export function FileUpload() {
         </div>
       )}
 
+      {/* Company Name */}
       <div className="mb-6">
         <label className="block text-sm font-semibold text-slate-700 mb-2">
           Company Name
@@ -87,15 +104,17 @@ export function FileUpload() {
           type="text"
           value={companyName}
           onChange={(e) => setCompanyName(e.target.value)}
-          placeholder="e.g. Acme Industries Ltd."
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all shadow-sm"
-          disabled={isUploading}
+          placeholder="e.g. Reliance Industries Ltd."
+          className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg
+            focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white
+            transition-all shadow-sm text-sm"
         />
       </div>
 
+      {/* File Drop Zone */}
       <div className="mb-8">
         <label className="block text-sm font-semibold text-slate-700 mb-2">
-          Financial Documents (PDF)
+          Annual Report (PDF)
         </label>
         <div
           onDragOver={(e) => {
@@ -104,11 +123,9 @@ export function FileUpload() {
           }}
           onDragLeave={() => setIsHovering(false)}
           onDrop={handleDrop}
-          className={`border-2 border-dashed rounded-xl p-8 text-center transition-all ${
-            isHovering
-              ? "border-blue-500 bg-blue-50/50"
-              : "border-slate-200 bg-slate-50"
-          } ${file ? "border-indigo-400 bg-indigo-50/30" : ""}`}
+          className={`border-2 border-dashed rounded-xl p-8 text-center transition-all
+            ${isHovering ? "border-indigo-500 bg-indigo-50/50" : "border-slate-200 bg-slate-50"}
+            ${file ? "border-indigo-400 bg-indigo-50/30" : ""}`}
         >
           <input
             type="file"
@@ -116,9 +133,7 @@ export function FileUpload() {
             className="hidden"
             accept="application/pdf"
             onChange={handleFileChange}
-            disabled={isUploading}
           />
-
           {file ? (
             <div className="flex justify-center items-center gap-3">
               <FileIcon className="w-8 h-8 text-indigo-500" />
@@ -130,18 +145,16 @@ export function FileUpload() {
                   {(file.size / 1024 / 1024).toFixed(2)} MB
                 </p>
               </div>
-              {!isUploading && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setFile(null);
-                  }}
-                  className="ml-4 text-xs text-red-500 font-semibold hover:underline"
-                >
-                  Remove
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setFile(null);
+                }}
+                className="ml-4 text-xs text-red-500 font-semibold hover:underline"
+              >
+                Remove
+              </button>
             </div>
           ) : (
             <label
@@ -151,14 +164,14 @@ export function FileUpload() {
               <div className="w-14 h-14 bg-white shadow-sm border rounded-full flex items-center justify-center mb-4">
                 <UploadCloud className="w-6 h-6 text-slate-400" />
               </div>
-              <p className="text-sm font-semibold text-blue-600 hover:text-blue-500">
+              <p className="text-sm font-semibold text-indigo-600 hover:text-indigo-500">
                 Click to upload{" "}
                 <span className="text-slate-500 font-normal">
                   or drag and drop
                 </span>
               </p>
               <p className="text-xs text-slate-400 mt-2">
-                Annual Reports, Balance Sheets (PDF only)
+                Annual Reports, Balance Sheets (PDF only, up to 500 pages)
               </p>
             </label>
           )}
@@ -167,26 +180,13 @@ export function FileUpload() {
 
       <button
         type="submit"
-        disabled={isUploading || !file || !companyName.trim()}
-        className="w-full bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-medium py-3.5 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors shadow-sm"
+        disabled={!file || !companyName.trim()}
+        className="w-full bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300
+          disabled:cursor-not-allowed text-white font-medium py-3.5 px-4 rounded-lg
+          flex items-center justify-center gap-2 transition-colors shadow-sm text-sm"
       >
-        {isUploading ? (
-          <>
-            <Loader2 className="w-5 h-5 animate-spin" />
-            Analyzing AI Pipelines...
-          </>
-        ) : (
-          "Run Intelli-Credit Analysis"
-        )}
+        Run Intelli-Credit Analysis
       </button>
-
-      {isUploading && (
-        <div className="mt-4 text-center">
-          <p className="text-xs text-slate-500 animate-pulse">
-            Running Document parser, FinBERT, XGBoost, and Gemini routines...
-          </p>
-        </div>
-      )}
     </form>
   );
 }

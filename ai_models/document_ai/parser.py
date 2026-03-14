@@ -1,20 +1,30 @@
 """
 DocumentParser — Production-grade
-Steps 1–4: PDF reading → financial page detection → text prep → Gemini extraction → validation.
+Steps 1–4: full PDF scan → financial page detection → pdfplumber table extraction → 
+           Gemini JSON extraction → debt computation → validation.
 
-Key fix: filter pages more aggressively to only send those containing actual numbers,
-not narrative/discursive text referencing financial statements.
+Debt extraction logic:
+ 1. Tries direct Gemini extraction from Balance Sheet text
+ 2. Explicitly searches for Lt/St borrowings line items
+ 3. Computes total_debt = LT borrowings + ST borrowings + CP-LTD + lease liabilities
+ 4. Never silently returns Nil if borrowings text is present
 """
 import os
 import re
 import json
 import logging
+import time
 from typing import Dict, Any, List, Optional
 
 try:
     import fitz  # PyMuPDF
 except ImportError:
     fitz = None
+
+try:
+    import pdfplumber
+except ImportError:
+    pdfplumber = None
 
 from google import genai
 
@@ -28,42 +38,34 @@ class FinancialExtractionError(Exception):
         super().__init__(self.message)
 
 
+# Keywords for financial page detection
+FINANCIAL_KEYWORDS = [
+    "balance sheet", "statement of profit and loss", "profit and loss",
+    "revenue from operations", "profit after tax", "total assets",
+    "total liabilities", "shareholder equity", "shareholders equity",
+    "borrowings", "cash flow from operations", "cash flow",
+]
+
+# Keywords that strongly indicate the actual Balance Sheet table (not narrative)
+TABLE_INDICATOR_KEYWORDS = [
+    "revenue from operations", "profit before tax", "profit after tax",
+    "total assets", "total liabilities", "net cash", "cash flow from operating",
+    "total equity", "shareholders' equity", "total borrowings",
+    "short-term borrowings", "long-term borrowings", "non-current liabilities",
+]
+
+# Keywords for Balance Sheet specific pages
+BALANCE_SHEET_KEYWORDS = [
+    "balance sheet", "statement of financial position",
+    "total borrowings", "long term borrowings", "long-term borrowings",
+    "short term borrowings", "short-term borrowings",
+    "non-current liabilities", "current liabilities",
+]
+
+REQUIRED_FIELDS = ["revenue", "net_profit", "total_debt", "equity", "operating_cash_flow"]
+
+
 class DocumentParser:
-    # Keywords for page detection — must appear in actual table pages
-    FINANCIAL_KEYWORDS = [
-        "balance sheet",
-        "statement of profit and loss",
-        "profit and loss",
-        "revenue from operations",
-        "profit after tax",
-        "total assets",
-        "total liabilities",
-        "shareholder equity",
-        "shareholders equity",
-        "borrowings",
-        "cash flow from operations",
-        "cash flow",
-    ]
-
-    # High-confidence keywords that almost always appear on actual number pages
-    # (not on narrative pages that merely reference financial statements)
-    TABLE_INDICATOR_KEYWORDS = [
-        "revenue from operations",
-        "profit before tax",
-        "profit after tax",
-        "total assets",
-        "total liabilities",
-        "net cash",
-        "cash flow from operating",
-        "total equity",
-        "shareholders' equity",
-        "total borrowings",
-        "short-term borrowings",
-        "long-term borrowings",
-    ]
-
-    REQUIRED_FIELDS = ["revenue", "net_profit", "total_debt", "equity", "operating_cash_flow"]
-
     def __init__(self):
         logger.info("Initializing DocumentParser...")
         self.api_key = os.getenv("GEMINI_API_KEY")
@@ -78,106 +80,208 @@ class DocumentParser:
             logger.error("GEMINI_API_KEY not set.")
 
     # ------------------------------------------------------------------
-    # STEP 1 — Detect financial pages (number-bearing pages only)
+    # STEP 1 — Score and select best financial pages
     # ------------------------------------------------------------------
     def detect_financial_pages(self, file_path: str) -> List[Dict[str, Any]]:
-        logger.info(f"Scanning PDF for financial pages: {file_path}")
-
+        logger.info(f"Scanning PDF: {file_path}")
         if not fitz:
-            raise FinancialExtractionError("PyMuPDF not installed. Run: pip install PyMuPDF")
+            raise FinancialExtractionError("PyMuPDF not installed.")
         if not os.path.exists(file_path):
             raise FinancialExtractionError(f"File not found: {file_path}")
 
-        all_financial_pages = []
-        table_pages = []  # Higher confidence — pages with actual table rows
-
+        all_pages = []
         try:
             with fitz.open(file_path) as doc:
                 total = len(doc)
                 logger.info(f"Total pages: {total}")
                 print(f"[Parser] Total pages: {total}")
 
+                # Scan ALL pages — financial statements can appear on any page
                 for i in range(total):
-                    page = doc[i]
-                    text = page.get_text()
+                    text = doc[i].get_text()
                     lower = text.lower()
+                    has_kw = any(kw in lower for kw in FINANCIAL_KEYWORDS)
+                    has_table_kw = any(kw in lower for kw in TABLE_INDICATOR_KEYWORDS)
+                    has_bs_kw = any(kw in lower for kw in BALANCE_SHEET_KEYWORDS)
+                    digit_count = len(re.findall(r'\d[\d,]+', text))
 
-                    has_keyword = any(kw in lower for kw in self.FINANCIAL_KEYWORDS)
-                    has_table_kw = any(kw in lower for kw in self.TABLE_INDICATOR_KEYWORDS)
-
-                    # Count digit sequences — pages with actual numbers have many
-                    digit_sequences = len(re.findall(r'\d[\d,]+', text))
-
-                    if has_keyword:
-                        all_financial_pages.append({
+                    if has_kw:
+                        all_pages.append({
                             "page_number": i + 1,
                             "text": text,
                             "has_table_kw": has_table_kw,
-                            "digit_count": digit_sequences
+                            "has_bs_kw": has_bs_kw,
+                            "digit_count": digit_count,
                         })
-
-            logger.info(f"Financial pages found: {len(all_financial_pages)}")
-
-            # Prefer pages that have both table keywords AND lots of numbers
-            # Sort by quality: table_kw presence + digit density
-            all_financial_pages.sort(
-                key=lambda p: (int(p["has_table_kw"]) * 1000 + p["digit_count"]),
-                reverse=True
-            )
-
-            # Take the best 20 pages (those most likely to be actual tables)
-            best_pages = all_financial_pages[:20]
-            # Re-sort by page number for logical reading order
-            best_pages.sort(key=lambda p: p["page_number"])
-
-            print(f"[Parser] Financial pages detected: {len(all_financial_pages)}")
-            print(f"[Parser] High-quality table pages selected: {len(best_pages)}")
-            for p in best_pages:
-                print(f"  Page {p['page_number']}: table_kw={p['has_table_kw']}, digits={p['digit_count']}")
-
-            if not best_pages:
-                raise FinancialExtractionError(
-                    "Financial statements not detected in document",
-                    missing_fields=self.REQUIRED_FIELDS
-                )
-
-            return best_pages
 
         except FinancialExtractionError:
             raise
         except Exception as e:
             raise FinancialExtractionError(f"PDF processing error: {e}")
 
+        logger.info(f"Financial pages found: {len(all_pages)}")
+        print(f"[Parser] Financial pages detected: {len(all_pages)}")
+
+        if not all_pages:
+            raise FinancialExtractionError(
+                "Financial statements not detected in document",
+                missing_fields=REQUIRED_FIELDS
+            )
+
+        # ── Bucket pages by statement type ─────────────────────────────────────
+        # A single score filled all 20 slots with BS pages, missing P&L entirely.
+        # Solution: select independently from P&L, BS, and Cash Flow buckets.
+        PL_KWS = [
+            "revenue from operations", "profit before tax", "profit after tax",
+            "profit for the year", "total revenue", "total income",
+            "statement of profit", "profit and loss",
+        ]
+        BS_KWS_LOCAL = [
+            "balance sheet", "total assets", "total equity",
+            "non-current liabilities", "total borrowings",
+            "long-term borrowings", "short-term borrowings",
+        ]
+        CF_KWS = [
+            "cash flow from operating", "net cash from operating",
+            "cash flow statement", "cash generated from operations",
+        ]
+
+        pl_pages, bs_pages, cf_pages, other_pages = [], [], [], []
+        for p in all_pages:
+            lo = p["text"].lower()
+            if any(kw in lo for kw in PL_KWS):
+                p["type"] = "PL"
+                pl_pages.append(p)
+            elif any(kw in lo for kw in CF_KWS):
+                p["type"] = "CF"
+                cf_pages.append(p)
+            elif any(kw in lo for kw in BS_KWS_LOCAL):
+                p["type"] = "BS"
+                bs_pages.append(p)
+            else:
+                p["type"] = "other"
+                other_pages.append(p)
+
+        for bucket in [pl_pages, bs_pages, cf_pages, other_pages]:
+            bucket.sort(key=lambda p: p["digit_count"], reverse=True)
+
+        # 8 P&L + 8 BS + 4 CF = 20 pages covering all required fields
+        selected = pl_pages[:8] + bs_pages[:8] + cf_pages[:4]
+        if len(selected) < 10:
+            selected += other_pages[:20 - len(selected)]
+        selected = selected[:20]
+        selected.sort(key=lambda p: p["page_number"])
+
+        print(
+            f"[Parser] Pages selected: {len(selected)} "
+            f"(P&L={len(pl_pages[:8])}, BS={len(bs_pages[:8])}, CF={len(cf_pages[:4])})"
+        )
+        for p in selected:
+            print(f"  Page {p['page_number']}: type={p['type']}, digits={p['digit_count']}")
+
+        return selected
+
     # ------------------------------------------------------------------
-    # STEP 2 — Prepare text (minimal cleanup, preserve unit context)
+    # STEP 2 — pdfplumber table extraction for debt components
+    # ------------------------------------------------------------------
+    def extract_borrowings_from_tables(self, file_path: str, page_numbers: List[int]) -> Dict[str, float]:
+        """
+        Uses pdfplumber to extract structured table data from Balance Sheet pages.
+        Looks for borrowings/debt line items and computes total debt.
+        Returns {"long_term_borrowings": X, "short_term_borrowings": Y, "total_debt_computed": Z}
+        """
+        if not pdfplumber:
+            logger.warning("pdfplumber not installed. Skipping table-based debt extraction.")
+            return {}
+
+        DEBT_PATTERNS = [
+            r"long[\s\-]*term\s+borrowings?",
+            r"non[\s\-]*current\s+borrowings?",
+            r"short[\s\-]*term\s+borrowings?",
+            r"current\s+borrowings?",
+            r"current\s+portion\s+of\s+long[\s\-]*term",
+            r"lease\s+liabilities",
+            r"total\s+borrowings?",
+            r"bank\s+overdraft",
+            r"term\s+loans?",
+        ]
+
+        results = {}
+        debt_components = []
+
+        try:
+            with pdfplumber.open(file_path) as pdf:
+                for page_num in page_numbers:
+                    if page_num > len(pdf.pages):
+                        continue
+                    page = pdf.pages[page_num - 1]
+                    tables = page.extract_tables()
+
+                    for table in tables:
+                        if not table:
+                            continue
+                        for row in table:
+                            if not row:
+                                continue
+                            row_text = " ".join([str(c).lower() for c in row if c])
+                            for pattern in DEBT_PATTERNS:
+                                if re.search(pattern, row_text, re.IGNORECASE):
+                                    # Extract numeric values from row
+                                    nums = []
+                                    for cell in row:
+                                        if cell:
+                                            cell_str = str(cell).replace(",", "").replace(" ", "").strip()
+                                            try:
+                                                nums.append(float(cell_str))
+                                            except ValueError:
+                                                pass
+                                    if nums:
+                                        val = nums[0]  # First numeric column = current year
+                                        debt_components.append({
+                                            "label": row_text[:80],
+                                            "value": val
+                                        })
+                                        print(f"[Parser] Borrowings detected: {row_text[:60]} → {val}")
+                                        logger.info(f"Borrowings detected: {row_text[:60]} → {val}")
+                                    break
+
+        except Exception as e:
+            logger.warning(f"pdfplumber table extraction error: {e}")
+            return {}
+
+        if not debt_components:
+            print("[Parser] No borrowings line items found in tables.")
+            return {}
+
+        # Compute total debt from components
+        total = sum(d["value"] for d in debt_components)
+        print(f"[Parser] Computed total debt from {len(debt_components)} components: {total}")
+        logger.info(f"Computed total debt: {total} from {len(debt_components)} components")
+
+        return {"debt_components": debt_components, "total_debt_computed": total}
+
+    # ------------------------------------------------------------------
+    # STEP 3 — Prepare text (minimal cleanup, preserve unit context)
     # ------------------------------------------------------------------
     def prepare_text_for_extraction(self, pages: List[Dict[str, Any]]) -> str:
-        """
-        Light-touch preparation:
-        - Removes only pure noise symbols
-        - Preserves crore/lakh/million/billion unit words
-        - Hard cap at 25,000 chars
-        """
         parts = []
         for p in pages:
             text = p["text"]
             for sym in ["■", "●", "•", "\x00"]:
                 text = text.replace(sym, "")
-            # Replace ₹ with nothing but also keep surrounding numbers intact
-            text = text.replace("₹", "")
+            text = text.replace("₹", "").replace("`", "")
             parts.append(f"--- Page {p['page_number']} ---\n{text}")
 
         combined = "\n".join(parts)
-
         if len(combined) > 25000:
             combined = combined[:25000]
-
         return combined
 
     # ------------------------------------------------------------------
-    # STEP 3 — Gemini structured extraction
+    # STEP 4 — Gemini structured extraction
     # ------------------------------------------------------------------
-    def extract_financial_data(self, financial_pages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def extract_financial_data(self, financial_pages: List[Dict[str, Any]],
+                               file_path: str = None) -> Dict[str, Any]:
         if not self.client:
             raise FinancialExtractionError("Gemini client not available. Check GEMINI_API_KEY.")
 
@@ -191,93 +295,138 @@ class DocumentParser:
         except Exception:
             pass
 
+        # Run pdfplumber debt extraction in parallel if file_path provided
+        pdfplumber_debt = {}
+        if file_path:
+            bs_page_numbers = [
+                p["page_number"] for p in financial_pages if p.get("has_bs_kw")
+            ]
+            print(f"[Parser] Balance sheet pages for pdfplumber: {bs_page_numbers}")
+            pdfplumber_debt = self.extract_borrowings_from_tables(file_path, bs_page_numbers)
+
         prompt = f"""You are a financial data extraction expert specializing in Indian corporate annual reports.
 
-Extract EXACTLY these 5 financial fields from the document text below.
+Extract these financial fields from the document text. Return ONLY a raw JSON object.
 
 CRITICAL RULES:
-1. Return ONLY a raw JSON object. No markdown. No explanation. No code fences.
-2. All values must be plain numbers (integers or floats). NOT strings.
-3. UNIT HANDLING — Indian annual reports state amounts in Crores or Lakhs:
-   - If you see a column header "(in Lakhs)", "(₹ in Lakhs)", "Amount in Lakh" → multiply each number by 100,000
-   - If you see a column header "(in Crores)", "(₹ Crores)", "Amount in Crore" → multiply each number by 10,000,000
-   - If numbers are already large (9+ digits), use them as-is
-4. Look for these SPECIFIC line items:
-   - "revenue": Look for "Revenue from Operations" or "Total Revenue" or "Turnover"
-   - "net_profit": Look for "Profit for the year" or "Profit after tax" or "Net Profit"
-   - "total_debt": Look for "Borrowings" (sum of non-current + current if split)
-   - "equity": Look for "Total Equity" or "Shareholders' Equity" or "Net Worth"
-   - "operating_cash_flow": Look for "Net cash generated from / used in Operating Activities" or "Cash from operations"
-5. If a value is listed as "Nil" or "-", use 0.
-6. If a field genuinely cannot be found anywhere in the text, output 0.
-7. Do NOT fabricate numbers. Extract only what is written.
+1. Return ONLY a raw JSON object. No markdown. No code fences. No explanation.
+2. All values must be plain numbers (floats). NOT strings.
+3. UNIT HANDLING — CRITICAL:
+   - If page header says "(in Lakhs)" or "Rs. in Lakh" → multiply extracted number by 100,000
+   - If page header says "(in Crores)" or "Rs. in Crore" → multiply extracted number by 10,000,000
+   - Example: if header = "(in Lakh)" and value shown = 4949 → output 494900000
+   - If numbers are already 9+ digits, use as-is
+4. REQUIRED FIELDS (current year, i.e. the FIRST/LEFT data column after labels):
+   - "revenue": Revenue from Operations or Total Revenue or Turnover
+   - "net_profit": Profit for the year / Profit after tax / PAT
+   - "total_debt": SUM of Long-Term Borrowings + Short-Term Borrowings + Lease Liabilities + Current Maturities of LT Debt. If ALL borrowing lines show Nil/0/-, output 0.
+   - "equity": Total Equity or Shareholders Equity or Total Net Worth
+   - "operating_cash_flow": Net Cash from Operating Activities (from Cash Flow Statement)
+5. MULTI-YEAR: If the document has prior year columns, ALSO extract:
+   - "revenue_prior_year": prior year Revenue from Operations (for growth calculation)
+   - "net_profit_prior_year": prior year PAT
+   If prior year not available, omit these fields.
+6. If a field is genuinely absent from the document, output 0.
 
-Required JSON format:
+Required JSON:
 {{
   "revenue": <number>,
   "net_profit": <number>,
   "total_debt": <number>,
   "equity": <number>,
-  "operating_cash_flow": <number>
+  "operating_cash_flow": <number>,
+  "revenue_prior_year": <number or omit>,
+  "net_profit_prior_year": <number or omit>
 }}
 
 Document text:
 {text}
 """
 
+        # Model fallback chain — each model has its own separate daily quota.
+        # On 429 RESOURCE_EXHAUSTED, switch to next model immediately.
+        GEMINI_MODELS = [
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-flash-latest",
+        ]
+
         last_error = None
-        for attempt in range(3):
-            try:
-                import time
-                if attempt > 0:
-                    wait = 10 * attempt
-                    logger.info(f"Retrying in {wait}s (attempt {attempt + 1}/3)...")
-                    time.sleep(wait)
 
-                logger.info(f"Gemini extraction attempt {attempt + 1}/3...")
-                response = self.client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt
-                )
-                raw = response.text.strip()
-                logger.info(f"Gemini raw response: {raw[:500]}")
-                print(f"[Parser] Gemini raw response: {raw[:300]}")
+        for model_name in GEMINI_MODELS:
+            logger.info(f"[Parser] Trying model: {model_name}")
+            print(f"[Parser] Trying Gemini model: {model_name}")
 
-                # Strip markdown fences
-                clean = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
-                clean = re.sub(r"\s*```$", "", clean).strip()
+            for attempt in range(2):   # 2 attempts per model, then move to next
+                try:
+                    if attempt > 0:
+                        time.sleep(5)
 
-                # Find JSON object anywhere in response
-                json_match = re.search(r'\{[\s\S]*\}', clean)
-                if json_match:
-                    clean = json_match.group(0)
+                    response = self.client.models.generate_content(
+                        model=model_name,
+                        contents=prompt
+                    )
+                    raw = response.text.strip()
+                    logger.info(f"Gemini [{model_name}] raw response: {raw[:300]}")
+                    print(f"[Parser] Gemini [{model_name}] response: {raw[:300]}")
 
-                extracted = json.loads(clean)
-                logger.info(f"Extracted values: {extracted}")
-                print(f"[Parser] Extracted financial data: {extracted}")
-                return extracted
+                    clean = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+                    clean = re.sub(r"\s*```$", "", clean).strip()
+                    json_match = re.search(r'\{[\s\S]*\}', clean)
+                    if json_match:
+                        clean = json_match.group(0)
 
-            except json.JSONDecodeError as e:
-                last_error = f"JSON parse error: {e}"
-                logger.error(f"Attempt {attempt + 1} JSON decode failed: {last_error}")
-            except Exception as e:
-                last_error = str(e)
-                logger.error(f"Attempt {attempt + 1} Gemini call failed: {last_error}")
+                    extracted = json.loads(clean)
+
+                    # Override total_debt with pdfplumber if Gemini returned 0
+                    gemini_debt = float(extracted.get("total_debt") or 0)
+                    plumber_debt = float(pdfplumber_debt.get("total_debt_computed") or 0)
+
+                    if gemini_debt == 0 and plumber_debt > 0:
+                        logger.info(f"Overriding Gemini debt=0 with pdfplumber debt={plumber_debt}")
+                        print(f"[Parser] Debt override: Gemini=0, pdfplumber={plumber_debt}")
+                        extracted["total_debt"] = plumber_debt
+                    elif plumber_debt > 0 and abs(plumber_debt - gemini_debt) / max(gemini_debt, 1) > 0.3:
+                        logger.warning(f"Debt discrepancy: Gemini={gemini_debt}, pdfplumber={plumber_debt}. Using pdfplumber.")
+                        extracted["total_debt"] = plumber_debt
+
+                    logger.info(f"Final extracted values [{model_name}]: {extracted}")
+                    print(f"[Parser] Extracted financial data: {extracted}")
+                    return extracted   # ← SUCCESS
+
+                except json.JSONDecodeError as e:
+                    last_error = f"JSON parse error: {e}"
+                    logger.error(f"[{model_name}] attempt {attempt+1} JSON parse failed: {last_error}")
+                    break  # JSON error means the model responded but output was bad — skip to next model
+
+                except Exception as e:
+                    err_str = str(e)
+                    last_error = err_str
+
+                    # 429 = quota exhausted for THIS model — skip to next model immediately
+                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        # Parse retry-delay from error if present, cap at 5s (we're switching models anyway)
+                        delay_match = re.search(r"retryDelay.*?'(\d+)s'", err_str)
+                        retry_secs = min(int(delay_match.group(1)) if delay_match else 5, 5)
+                        logger.warning(
+                            f"[{model_name}] 429 quota exhausted — "
+                            f"switching to next model in {retry_secs}s"
+                        )
+                        print(f"[Parser] {model_name} quota exhausted. Switching model in {retry_secs}s...")
+                        time.sleep(retry_secs)
+                        break  # skip remaining attempts on this model
+
+                    logger.error(f"[{model_name}] attempt {attempt+1} failed: {err_str[:200]}")
 
         raise FinancialExtractionError(
-            f"Gemini failed after 3 attempts. Last error: {last_error}"
+            f"All Gemini models exhausted. Last error: {last_error}"
         )
 
+
     # ------------------------------------------------------------------
-    # STEP 4 — Validation
+    # STEP 5 — Validation (only revenue must be non-zero)
     # ------------------------------------------------------------------
     def validate_financial_data(self, data: Dict[str, Any]) -> None:
-        """
-        Only revenue must be non-zero — it is the primary proof of extraction success.
-        Total debt = 0 is valid (debt-free company).
-        Equity = 0 is valid in edge cases.
-        OCF can be negative (valid) or zero.
-        """
         revenue = data.get("revenue", 0)
         if not revenue or revenue == 0:
             raise FinancialExtractionError(
@@ -285,13 +434,36 @@ Document text:
                 "The document may not contain extractable financial statements.",
                 missing_fields=["revenue"]
             )
-        logger.info(f"Validation passed: revenue={revenue}")
+
+        # ── Revenue magnitude sanity check ──────────────────────────────────
+        # Units: Indian annual reports range from ₹1 Lakh to ₹10 Lakh Crore
+        # If revenue < ₹1 Lakh (100,000) it is almost certainly a unit error
+        # (Gemini returned the raw Lakh figure instead of absolute rupees)
+        if 0 < revenue < 100_000:
+            logger.warning(
+                f"Revenue {revenue} looks too small (unit error?). "
+                f"Attempting 100x correction: {revenue * 100}"
+            )
+            print(f"[Parser] WARNING: Revenue={revenue} < ₹1 Lakh. Multiplying by 100 (Lakh→absolute).")
+            data["revenue"] = revenue * 100_000
+            # Apply same correction to other fields if they are proportional
+            for field in ["net_profit", "total_debt", "equity", "operating_cash_flow"]:
+                v = data.get(field, 0)
+                if isinstance(v, (int, float)) and v != 0:
+                    data[field] = v * 100_000
+            logger.info(f"Corrected values: {data}")
+
+        debt = data.get("total_debt", 0)
+        if debt == 0:
+            print("[Parser] total_debt = 0 (debt-free or no borrowings found in document)")
+        else:
+            print(f"[Parser] total_debt = {debt} (extracted successfully)")
+        logger.info(f"Validation passed. revenue={data.get('revenue')}, total_debt={debt}")
 
     # ------------------------------------------------------------------
     # RAG chunking
     # ------------------------------------------------------------------
     def extract_document_chunks(self, file_path: str, chunk_token_size: int = 1000) -> List[Dict[str, Any]]:
-        logger.info(f"Chunking document: {file_path}")
         chunks = []
         if not fitz or not os.path.exists(file_path):
             logger.warning("PyMuPDF unavailable or file not found.")
@@ -306,7 +478,6 @@ Document text:
                         chunk = " ".join(words[j:j + chunk_token_size])
                         if chunk.strip():
                             chunks.append({"chunk_text": chunk, "page_number": i + 1})
-            logger.info(f"Chunks generated: {len(chunks)}")
             print(f"[Parser] Chunks generated: {len(chunks)}")
             return chunks
         except Exception as e:

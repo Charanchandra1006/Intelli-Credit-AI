@@ -1,33 +1,59 @@
 """
-FastAPI Application — Step 10
-POST /analyze endpoint. Accepts PDF + company name.
-Returns structured JSON or structured error. No fallback mocks.
+FastAPI Application — Intelli-Credit AI Engine
+POST /analyze-company  — Accepts PDF + company name, returns full credit analysis JSON.
+GET  /health           — Health check
+GET  /                 — API info
+
+Security: requires X-API-Key header. Set INTELLI_CREDIT_API_KEY in .env.
 """
 # ── Windows OpenMP conflict fix ───────────────────────────────────────────────
-# PyTorch and NumPy both ship libiomp5md.dll on Windows and clash on startup.
-# This must be set BEFORE any torch/numpy/transformers import.
+# Must be set BEFORE any torch/numpy/transformers import.
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-os.environ["OMP_NUM_THREADS"] = "1"   # Prevents over-subscription on CPU
+os.environ["OMP_NUM_THREADS"] = "1"
 # ─────────────────────────────────────────────────────────────────────────────
 
 import shutil
+import uuid
+import time
+import logging
 from typing import Dict, Any
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException
+
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Security, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security.api_key import APIKeyHeader
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from api_interface import run_credit_analysis
+import utils.progress as prog
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+# ── API Key Auth ──────────────────────────────────────────────────────────────
+API_KEY_ENV      = os.getenv("INTELLI_CREDIT_API_KEY", "")
+API_KEY_HEADER   = APIKeyHeader(name="X-API-Key", auto_error=False)
+AUTH_ENABLED     = bool(API_KEY_ENV)   # Disabled if env var not set (local dev)
+
+async def verify_api_key(api_key: str = Security(API_KEY_HEADER)):
+    """Validates X-API-Key header. Bypassed if INTELLI_CREDIT_API_KEY is not configured."""
+    if not AUTH_ENABLED:
+        return  # Dev mode — no key required
+    if not api_key or api_key != API_KEY_ENV:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API key. Provide X-API-Key header."
+        )
+# ─────────────────────────────────────────────────────────────────────────────
+
 app = FastAPI(
-    title="Intelli-Credit API",
-    description="Production-grade AI Credit Risk Analysis Engine",
-    version="2.0.0"
+    title="Intelli-Credit AI Engine",
+    description="Production-grade AI Credit Risk Analysis Engine for corporate loan appraisals.",
+    version="3.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc"
 )
 
 app.add_middleware(
@@ -35,7 +61,7 @@ app.add_middleware(
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*", "X-API-Key"],
 )
 
 
@@ -43,8 +69,9 @@ app.add_middleware(
 async def root():
     return {
         "name": "Intelli-Credit AI Engine",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "status": "running",
+        "auth_enabled": AUTH_ENABLED,
         "docs": "http://127.0.0.1:8000/docs",
         "health": "http://127.0.0.1:8000/health",
         "analyze": "POST http://127.0.0.1:8000/analyze-company"
@@ -53,32 +80,63 @@ async def root():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "2.0.0"}
+    return {"status": "ok", "version": "3.0.0", "auth_enabled": AUTH_ENABLED}
+
+
+@app.get("/progress/{request_id}")
+async def get_progress(request_id: str):
+    """
+    Poll this endpoint every 1-2 seconds while analysis runs.
+    Returns current pipeline step, label, and % complete.
+    """
+    state = prog.get(request_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="Request ID not found.")
+    return state
 
 
 @app.post("/analyze-company", response_model=Dict[str, Any])
 async def analyze_company(
     company_name: str = Form(...),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    request_id: str = Form(""),        # frontend sends its own ID so polling matches
+    _: None = Depends(verify_api_key)
 ):
     """
-    Accepts an annual report PDF and company name.
-    Returns credit risk analysis JSON or a structured error.
+    Synchronous analysis endpoint.
+    Tip: generate a request_id on the client, send it as a form field,
+    then poll GET /progress/{request_id} every 1.5s while this runs.
+
+    Headers:
+      X-API-Key: <key>   (if INTELLI_CREDIT_API_KEY set in .env)
+
+    Body (multipart/form-data):
+      company_name: string
+      file: PDF
+      request_id: string (optional — generated server-side if omitted)
     """
-    if file.content_type != "application/pdf":
-        raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
+    if file.content_type not in ("application/pdf", "application/octet-stream"):
+        raise HTTPException(status_code=400, detail="Only PDF files accepted.")
+    if not company_name.strip():
+        raise HTTPException(status_code=400, detail="company_name cannot be empty.")
 
-    logger.info(f"Received request for {company_name} — file: {file.filename}")
+    # Use frontend-provided ID so polling works; fall back to server-generated
+    if not request_id or len(request_id) < 8:
+        request_id = uuid.uuid4().hex
+    prog.init(request_id, company_name.strip())
 
-    # Use a unique temp filename to avoid Windows file-locking collisions
-    import uuid
-    temp_file_path = f"temp_{uuid.uuid4().hex}_{file.filename}"
+    logger.info(f"Received request for {company_name} — file: {file.filename} — id: {request_id}")
+    temp_file_path = f"temp_{request_id}_{file.filename}"
 
     try:
         with open(temp_file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        result = run_credit_analysis(document_path=temp_file_path, company_name=company_name)
+        result = run_credit_analysis(
+            document_path=temp_file_path,
+            company_name=company_name.strip(),
+            request_id=request_id
+        )
 
         if result.get("status") == "failed":
             logger.error(f"Analysis failed: {result.get('error')}")
@@ -90,26 +148,188 @@ async def analyze_company(
                 }
             )
 
+        result["request_id"] = request_id
         return result
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Unexpected error in endpoint: {e}", exc_info=True)
+        logger.error(f"Unexpected error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
     finally:
-        # Safe cleanup — retry once if locked
-        if os.path.exists(temp_file_path):
-            try:
-                os.remove(temp_file_path)
-            except PermissionError:
-                import time
-                time.sleep(1)
-                try:
-                    os.remove(temp_file_path)
-                except Exception:
-                    logger.warning(f"Could not delete temp file: {temp_file_path}")
+        _safe_delete(temp_file_path)
+
+
+def _safe_delete(path: str) -> None:
+    """Delete temp file with one retry on Windows file-lock."""
+    if not os.path.exists(path):
+        return
+    try:
+        os.remove(path)
+    except PermissionError:
+        time.sleep(1.0)
+        try:
+            os.remove(path)
+        except Exception:
+            logger.warning(f"Could not delete temp file: {path}")
+
+
+@app.post("/analyze-caf", response_model=Dict[str, Any])
+async def analyze_caf(
+    # PDF upload
+    file: UploadFile = File(...),
+    # Company info
+    company_name: str = Form(...),
+    request_id: str = Form(""),
+    # CAF financial fields
+    declared_revenue: float = Form(0),
+    declared_debt: float = Form(0),
+    requested_loan_amount: float = Form(...),
+    tenure_months: int = Form(60),
+    interest_rate_percent: float = Form(10.0),
+    collateral_value: float = Form(0),
+    _: None = Depends(verify_api_key)
+):
+    """
+    Combined annual-report + CAF analysis endpoint.
+
+    The CAF engine runs in two phases:
+      Phase A (pre-pipeline): compute reconciliation + affordability from
+                              declared CAF inputs vs PDF extraction so that
+                              those signals are available to the risk model.
+      Phase B (pipeline):     run the full 12-step analysis with CAF signals
+                              injected into Steps 9 (risk) and 10 (fraud).
+      Phase C (post-pipeline):enrich response with company profile, segments,
+                              management, and final credit decision.
+
+    Body (multipart/form-data):
+      file:                   PDF annual report
+      company_name:           string
+      request_id:             string (client UUID hex — for progress polling)
+      declared_revenue:       number (₹)
+      declared_debt:          number (₹)
+      requested_loan_amount:  number (₹)  required
+      tenure_months:          int    (default 60)
+      interest_rate_percent:  float  (default 10.0)
+      collateral_value:       number (₹)
+    """
+    if file.content_type not in ("application/pdf", "application/octet-stream"):
+        raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
+
+    if not request_id or len(request_id) < 8:
+        request_id = uuid.uuid4().hex
+    prog.init(request_id, company_name.strip())
+
+    temp_file_path = f"temp_{request_id}_{file.filename}"
+
+    try:
+        with open(temp_file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        from caf_engine.caf_extractor import CAFExtractor
+        from risk_models.affordability_engine import AffordabilityEngine
+
+        # ── Phase A: Pre-extract financials for reconciliation ────────────
+        # We do a lightweight text scan to get at least ebitda/revenue for
+        # affordability before running the full pipeline.
+        extractor     = CAFExtractor()
+        caf_result    = extractor.extract(temp_file_path)
+        pre_fin       = caf_result["financials"]
+
+        caf_input = {
+            "declared_revenue":       declared_revenue,
+            "declared_debt":          declared_debt,
+            "requested_loan_amount":  requested_loan_amount,
+            "tenure_months":          tenure_months,
+            "interest_rate_percent":  interest_rate_percent,
+            "collateral_value":       collateral_value,
+        }
+
+        # Reconcile declared vs pre-extracted PDF values
+        afford_engine  = AffordabilityEngine()
+        reconciliation = afford_engine.reconcile(caf_input, pre_fin)
+        affordability  = afford_engine.compute_affordability(caf_input, pre_fin)
+        logger.info(
+            f"[CAF] Pre-pipeline reconciliation: fraud_level={reconciliation['fraud_level']}  "
+            f"dscr={affordability['dscr']:.2f}  ltv={affordability['ltv']:.2f}"
+        )
+
+        # ── Phase B: Full 12-step pipeline with CAF signals ───────────────
+        pipeline_result = run_credit_analysis(
+            document_path=temp_file_path,
+            company_name=company_name.strip(),
+            request_id=request_id,
+            caf_data=caf_input,
+            reconciliation=reconciliation,
+            affordability=affordability,
+        )
+
+        if pipeline_result.get("status") == "error":
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": pipeline_result.get("message", "Pipeline failed"),
+                    "detail":  pipeline_result.get("detail", ""),
+                    "missing_fields": pipeline_result.get("missing_fields", []),
+                }
+            )
+
+        # ── Phase C: Refine reconciliation + affordability using pipeline's
+        #            authoritative financial_data (Gemini extraction) ──────
+        pdf_financials = dict(pipeline_result.get("financial_data", {}))
+        if not pdf_financials.get("ebitda"):
+            pdf_financials["ebitda"] = pre_fin.get("ebitda", 0)
+        if not pdf_financials.get("net_worth"):
+            pdf_financials["net_worth"] = pre_fin.get("net_worth", 0)
+
+        reconciliation_final = afford_engine.reconcile(caf_input, pdf_financials)
+        affordability_final  = afford_engine.compute_affordability(caf_input, pdf_financials)
+
+        # Final decision uses both pipeline score/fraud AND CAF metrics
+        decision = afford_engine.final_decision(
+            reconciliation=reconciliation_final,
+            affordability=affordability_final,
+            existing_risk_score=pipeline_result.get("risk_score", 50),
+            existing_fraud_risk=pipeline_result.get("fraud_risk", "low"),
+        )
+
+        # Prefer pipeline's richer final_credit_decision if available
+        pipeline_decision = pipeline_result.get("final_credit_decision", "")
+        if pipeline_decision and pipeline_decision != decision["credit_decision"]:
+            # Pipeline has richer signals — use its decision code but keep CAF rationale
+            if pipeline_decision == "REJECT" and decision["credit_decision"] != "REJECT":
+                decision["credit_decision"] = "REJECT"
+                decision["decision_rationale"] = (
+                    pipeline_result.get("loan_recommendation", "") +
+                    " | " + decision.get("decision_rationale", "")
+                )
+
+        prog.complete(request_id)
+
+        return {
+            **pipeline_result,
+            "request_id":       request_id,
+            # CAF enrichments
+            "caf_data":         caf_input,
+            "company_profile":  caf_result["company_profile"],
+            "segments":         caf_result["segments"],
+            "management":       caf_result["management"],
+            "caf_risk_flags":   caf_result["risk_flags"],
+            # Reconciliation + affordability (refined with pipeline data)
+            "reconciliation":   reconciliation_final,
+            "affordability":    affordability_final,
+            "decision":         decision,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"/analyze-caf error: {e}", exc_info=True)
+        prog.fail(request_id, str(e))
+        raise HTTPException(status_code=500, detail={"message": str(e)})
+    finally:
+        _safe_delete(temp_file_path)
 
 
 if __name__ == "__main__":
