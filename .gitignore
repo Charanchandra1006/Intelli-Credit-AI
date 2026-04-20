@@ -52,3 +52,22 @@ vectors/
 # Data & Config 
 mock_data/
 temp/
+
+# Exclude batch files but keep start_all.bat
+*.bat
+!start_all.bat
+
+# Exclude documents and presentations
+*.pdf
+*.pptx
+
+# Exclude specific scripts and tests
+models.txt
+list_models.py
+test_gemini.py
+test_json.py
+test_parser.py
+test_pipeline.py
+
+# Exclude debug scripts
+debug_*.py
