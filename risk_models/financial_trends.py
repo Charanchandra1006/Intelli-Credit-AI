@@ -29,22 +29,31 @@ class FinancialTrendAnalyzer:
         ocf = float(data.get("operating_cash_flow") or 0)
         total_debt = float(data.get("total_debt") or 0)
         equity = float(data.get("equity") or 1)
+        revenue_prior = float(data.get("revenue_prior_year") or 0)
+        profit_prior = float(data.get("net_profit_prior_year") or 0)
 
-        # Without multi-year data, we cannot calculate YoY growth.
-        # Trend signals below are directional quality assessments.
         profit_margin = net_profit / revenue if revenue else 0
         ocf_margin = ocf / revenue if revenue else 0
         leverage = total_debt / equity if equity else 0
 
-        # Derive trend quality signal (not a fake growth %)
-        revenue_growth = None  # Cannot be computed from single year
+        revenue_growth = (
+            round((revenue - revenue_prior) / revenue_prior, 4)
+            if revenue_prior > 0 and revenue > 0
+            else None
+        )
+        net_profit_growth = (
+            round((net_profit - profit_prior) / abs(profit_prior), 4)
+            if profit_prior != 0
+            else None
+        )
 
         trends = {
             "profit_margin_current": round(profit_margin, 4),
             "ocf_margin_current": round(ocf_margin, 4),
             "leverage_ratio": round(leverage, 4),
-            "revenue_growth": revenue_growth,  # None = not determinable
-            "data_availability": "single_year",
+            "revenue_growth": revenue_growth,
+            "net_profit_growth": net_profit_growth,
+            "data_availability": "multi_year" if revenue_growth is not None else "single_year",
         }
 
         logger.info(f"Trend analysis complete: {trends}")

@@ -32,7 +32,7 @@ from explainability.shap_explainer import ModelExplainer
 from cam_generator.cam_builder import CAMBuilder
 from rag_pipeline.retrieval_engine import RetrievalEngine
 
-from ai_models.ocr_engine.doctr_ocr import OCREngine
+from risk_models.affordability_engine import AffordabilityEngine
 from structured_data.gst_analyzer import GSTAnalyzer
 from structured_data.bank_statement_analyzer import BankStatementAnalyzer
 from due_diligence.insights_processor import InsightsProcessor
@@ -54,7 +54,7 @@ class AIPipelineEngine:
         logger.info("Initializing Intelli-Credit AI Pipeline Engine v4...")
         self.doc_parser       = DocumentParser()
         self.finbert          = FinBERTAnalyzer()
-        self.research_agent   = ResearchEngine()
+        self.research_agent   = ResearchEngine(finbert_analyzer=self.finbert)
         self.corporate_graph  = CorporateIntelligenceGraph()
         self.ratio_engine     = FinancialRatioEngine()
         self.trend_analyzer   = FinancialTrendAnalyzer()
@@ -63,9 +63,9 @@ class AIPipelineEngine:
         self.explainer        = ModelExplainer()
         self.cam_builder      = CAMBuilder()
         self.retrieval_engine = RetrievalEngine()
+        self.afford_engine    = AffordabilityEngine()
 
         # Enterprise Modules
-        self.ocr_engine = OCREngine()
         self.gst_analyzer = GSTAnalyzer()
         self.bank_analyzer = BankStatementAnalyzer()
         self.insights_processor = InsightsProcessor()
@@ -129,6 +129,17 @@ class AIPipelineEngine:
 
             financial_data = self._doc_cache[document_path]["financial_data"]
 
+            # If running in CAF mode, compute reconciliation & affordability from authoritative Step 3 financials
+            if caf_data is not None:
+                if reconciliation is None:
+                    reconciliation = self.afford_engine.reconcile(caf_data, financial_data)
+                if affordability is None:
+                    affordability = self.afford_engine.compute_affordability(caf_data, financial_data)
+                logger.info(
+                    f"[CAF] Pipeline reconciliation: fraud_level={reconciliation['fraud_level']}  "
+                    f"dscr={affordability['dscr']:.2f}  ltv={affordability['ltv']:.2f}({affordability['ltv_status']})"
+                )
+
             # ── STEP 4: Financial Ratios ───────────────────────────────────────
             prog.update(request_id, 4)
             logger.info("STEP 4: Computing financial ratios...")
@@ -173,7 +184,12 @@ class AIPipelineEngine:
 
             # ── STEP 8: Corporate Graph ────────────────────────────────────────
             prog.update(request_id, 8)
-            corporate_graph_data = self.corporate_graph.map_company_network(company_name)
+            network_res = self.corporate_network.analyze_network(company_name, document_path=document_path)
+            corporate_graph_data = self.corporate_graph.map_company_network(
+                company_name,
+                external_intelligence=external_intell,
+                corporate_network=network_res,
+            )
 
             # ── STEP 9: Credit Risk Scoring ────────────────────────────────────
             prog.update(request_id, 9)
@@ -212,30 +228,58 @@ class AIPipelineEngine:
                 risk_score=risk_prediction.get("risk_score", 0)
             )
 
-            # ── Final credit decision (engine-level) ───────────────────────────
-            engine_decision = self._make_decision(
-                risk_score=risk_prediction["risk_score"],
-                fraud_evaluation=fraud_evaluation,
-                affordability=affordability,
-                reconciliation=reconciliation,
-            )
+            # ── Final credit decision (unified engine-level + CAF) ─────────────
+            unified_decision = None
+            if affordability and reconciliation:
+                unified_decision = self.afford_engine.final_decision(
+                    reconciliation=reconciliation,
+                    affordability=affordability,
+                    existing_risk_score=risk_prediction["risk_score"],
+                    existing_fraud_risk=fraud_evaluation["fraud_risk"],
+                )
+                engine_decision = {
+                    "code": "CONDITIONAL_APPROVAL" if unified_decision["credit_decision"] == "CONDITIONAL APPROVAL" else unified_decision["credit_decision"],
+                    "label": f"{unified_decision['credit_decision']} — {unified_decision['decision_rationale']}",
+                }
+            else:
+                engine_decision = self._make_decision(
+                    risk_score=risk_prediction["risk_score"],
+                    fraud_evaluation=fraud_evaluation,
+                    affordability=affordability,
+                    reconciliation=reconciliation,
+                )
 
             # ── Advanced Enterprise Integrations ───────────────────────────────
             logger.info("Executing advanced enterprise analytics...")
-            # Mock OCR integration point (used internally if text extraction fails)
-            _ = self.ocr_engine.extract_text(document_path)
-            
             gst_res = self.gst_analyzer.analyze(None)
             bank_res = self.bank_analyzer.analyze(None)
-            insight_res = self.insights_processor.process("Factory capacity only 40%")
+            insight_res = self.insights_processor.process("")
             mca_res = self.mca_analyzer.analyze(company_name)
-            litigation_res = self.litigation_analyzer.analyze(company_name, [])
+            litigation_res = self.litigation_analyzer.analyze(
+                company_name,
+                external_intelligence=external_intell,
+                retrieved_chunks=retrieved_chunks,
+            )
             shareholding_res = self.shareholding_parser.parse(document_path)
             circular_res = self.circular_detector.detect([])
-            warning_res = self.early_warning.detect_signals(financial_data, {})
-            stress_res = self.stress_testing.simulate(financial_data)
-            network_res = self.corporate_network.analyze_network(company_name)
-            monitor_res = self.early_monitor.monitor(company_name)
+            warning_res = self.early_warning.detect_signals(
+                financial_data,
+                {
+                    "ratios": ratios,
+                    "reconciliation": reconciliation,
+                    "external_intelligence": external_intell,
+                    "shareholding": shareholding_res,
+                    "trends": financial_trends.get("financial_trends", {}),
+                },
+            )
+            stress_res = self.stress_testing.simulate(financial_data, affordability=affordability)
+            monitor_res = self.early_monitor.monitor(
+                company_name,
+                risk_score=risk_prediction["risk_score"],
+                fraud_risk=fraud_evaluation["fraud_risk"],
+                early_warning_signals=warning_res,
+                litigation_cases=external_intell.get("litigation_cases", 0),
+            )
 
             # ── STEP 12: CAM Generation ────────────────────────────────────────
             prog.update(request_id, 12)
@@ -291,6 +335,9 @@ class AIPipelineEngine:
                 # Decision + CAM
                 "loan_recommendation":   engine_decision["label"],
                 "final_credit_decision": engine_decision["code"],
+                **({"reconciliation": reconciliation} if reconciliation is not None else {}),
+                **({"affordability": affordability} if affordability is not None else {}),
+                **({"decision": unified_decision} if unified_decision is not None else {}),
                 "cam_report":            cam_output.get("cam_report", ""),
                 
                 # Enterprise Modules Output

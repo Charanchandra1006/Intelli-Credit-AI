@@ -1,9 +1,13 @@
+"""MCA Analyzer — requires MCA registry API feed; returns unavailable state when unconfigured."""
+from typing import Dict, Any
+
+
 class MCAAnalyzer:
-    def analyze(self, company_name: str) -> dict:
-        # Mock analysis
+    def analyze(self, company_name: str) -> Dict[str, Any]:
         return {
-            "director_changes_12m": 1,
-            "registered_charges": 2,
-            "default_filings": 0,
-            "status": "Active"
+            "available": False,
+            "status": "not_provided",
+            "director_changes_12m": None,
+            "registered_charges": None,
+            "default_filings": None,
         }
