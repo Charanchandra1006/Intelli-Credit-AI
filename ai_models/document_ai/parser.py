@@ -97,8 +97,10 @@ class DocumentParser:
                 print(f"[Parser] Total pages: {total}")
 
                 # Scan ALL pages — financial statements can appear on any page
+                total_chars = 0
                 for i in range(total):
                     text = doc[i].get_text()
+                    total_chars += len(text.strip())
                     lower = text.lower()
                     has_kw = any(kw in lower for kw in FINANCIAL_KEYWORDS)
                     has_table_kw = any(kw in lower for kw in TABLE_INDICATOR_KEYWORDS)
@@ -113,6 +115,28 @@ class DocumentParser:
                             "has_bs_kw": has_bs_kw,
                             "digit_count": digit_count,
                         })
+
+                # Scanned-PDF OCR fallback only when PyMuPDF text is virtually empty
+                if not all_pages and total > 0 and (total_chars / total) < 40:
+                    try:
+                        from ai_models.ocr_engine.doctr_ocr import OCREngine
+                        ocr = OCREngine()
+                        if ocr.enabled:
+                            logger.info("Scanned PDF detected — running DocTR OCR fallback...")
+                            ocr_text = ocr.extract_text(file_path)
+                            if ocr_text.strip():
+                                for idx, page_chunk in enumerate(ocr_text.split("\f")):
+                                    lo = page_chunk.lower()
+                                    if any(kw in lo for kw in FINANCIAL_KEYWORDS):
+                                        all_pages.append({
+                                            "page_number": idx + 1,
+                                            "text": page_chunk,
+                                            "has_table_kw": any(kw in lo for kw in TABLE_INDICATOR_KEYWORDS),
+                                            "has_bs_kw": any(kw in lo for kw in BALANCE_SHEET_KEYWORDS),
+                                            "digit_count": len(re.findall(r'\d[\d,]+', page_chunk)),
+                                        })
+                    except Exception as ocr_err:
+                        logger.warning(f"OCR fallback skipped: {ocr_err}")
 
         except FinancialExtractionError:
             raise
@@ -184,30 +208,89 @@ class DocumentParser:
     # ------------------------------------------------------------------
     # STEP 2 — pdfplumber table extraction for debt components
     # ------------------------------------------------------------------
-    def extract_borrowings_from_tables(self, file_path: str, page_numbers: List[int]) -> Dict[str, float]:
+    @staticmethod
+    def _detect_unit_multiplier(page_text: str) -> float:
+        """Detect Indian/standard reporting unit multiplier from page text."""
+        lo = page_text.lower()
+        if re.search(r'\b(crores?|cr\.?)\b', lo):
+            return 10_000_000.0
+        if re.search(r'\b(lakhs?|lacs?)\b', lo):
+            return 100_000.0
+        if re.search(r'\bmillions?\b', lo):
+            return 1_000_000.0
+        if re.search(r'\bthousands?\b', lo):
+            return 1_000.0
+        return 1.0
+
+    @staticmethod
+    def _extract_current_year_value(row: List[Any], note_col_idx: Optional[int] = None) -> Optional[float]:
+        """
+        Extract the current-year numeric cell from a balance sheet table row,
+        skipping Note reference numbers (small integers before formatted numbers).
+        """
+        candidates = []
+        for idx, cell in enumerate(row):
+            if idx == 0 or idx == note_col_idx or not cell:
+                continue
+            raw = str(cell).replace("\n", " ").strip()
+            # Handle accounting negative parentheses e.g. (1,234.50)
+            neg = raw.startswith("(") and raw.endswith(")")
+            cleaned = raw.strip("()").replace(",", "").replace(" ", "")
+            # Ignore pure note-like tokens like "16A" or "-" or "Nil"
+            if not cleaned or cleaned in {"-", "–", "—", "nil", "na"}:
+                continue
+            try:
+                val = float(cleaned)
+                if neg:
+                    val = -val
+                candidates.append((idx, raw, val))
+            except ValueError:
+                continue
+
+        if not candidates:
+            return None
+
+        # If the first numeric candidate looks like an unformatted Note ref (< 200,
+        # no decimal point, no comma) and a subsequent column is larger or formatted, skip it.
+        if len(candidates) >= 2:
+            _, first_raw, first_val = candidates[0]
+            _, second_raw, second_val = candidates[1]
+            looks_like_note = (
+                0 < first_val < 200
+                and "." not in first_raw
+                and "," not in first_raw
+                and ("," in second_raw or "." in second_raw or abs(second_val) >= 200)
+            )
+            if looks_like_note:
+                return candidates[1][2]
+
+        return candidates[0][2]
+
+    def extract_borrowings_from_tables(self, file_path: str, page_numbers: List[int]) -> Dict[str, Any]:
         """
         Uses pdfplumber to extract structured table data from Balance Sheet pages.
-        Looks for borrowings/debt line items and computes total debt.
-        Returns {"long_term_borrowings": X, "short_term_borrowings": Y, "total_debt_computed": Z}
+        Looks for borrowings/debt line items, skips Note columns, applies unit scaling,
+        and avoids double-counting total rows against component rows.
         """
         if not pdfplumber:
             logger.warning("pdfplumber not installed. Skipping table-based debt extraction.")
             return {}
 
-        DEBT_PATTERNS = [
+        COMPONENT_PATTERNS = [
             r"long[\s\-]*term\s+borrowings?",
             r"non[\s\-]*current\s+borrowings?",
             r"short[\s\-]*term\s+borrowings?",
             r"current\s+borrowings?",
             r"current\s+portion\s+of\s+long[\s\-]*term",
+            r"current\s+maturities\s+of\s+long[\s\-]*term",
             r"lease\s+liabilities",
-            r"total\s+borrowings?",
-            r"bank\s+overdraft",
-            r"term\s+loans?",
+            r"debt\s+securities",
+            r"subordinated\s+liabilities",
         ]
+        TOTAL_PATTERN = r"total\s+(?:borrowings?|debt)"
 
-        results = {}
         debt_components = []
+        total_rows = []
 
         try:
             with pdfplumber.open(file_path) as pdf:
@@ -215,49 +298,60 @@ class DocumentParser:
                     if page_num > len(pdf.pages):
                         continue
                     page = pdf.pages[page_num - 1]
-                    tables = page.extract_tables()
+                    page_text = page.extract_text() or ""
+                    multiplier = self._detect_unit_multiplier(page_text)
+                    tables = page.extract_tables() or []
 
                     for table in tables:
                         if not table:
                             continue
+                        # Detect explicit "Note" column from header rows
+                        note_col_idx = None
+                        for header_row in table[:3]:
+                            if not header_row:
+                                continue
+                            for idx, cell in enumerate(header_row):
+                                if cell and re.search(r'\bnotes?\b', str(cell), re.IGNORECASE):
+                                    note_col_idx = idx
+                                    break
+                            if note_col_idx is not None:
+                                break
+
                         for row in table:
                             if not row:
                                 continue
                             row_text = " ".join([str(c).lower() for c in row if c])
-                            for pattern in DEBT_PATTERNS:
+                            if re.search(TOTAL_PATTERN, row_text, re.IGNORECASE):
+                                val = self._extract_current_year_value(row, note_col_idx)
+                                if val is not None and val > 0:
+                                    scaled = val * (multiplier if val < 1e7 else 1.0)
+                                    total_rows.append({"label": row_text[:80], "value": scaled})
+                                continue
+
+                            for pattern in COMPONENT_PATTERNS:
                                 if re.search(pattern, row_text, re.IGNORECASE):
-                                    # Extract numeric values from row
-                                    nums = []
-                                    for cell in row:
-                                        if cell:
-                                            cell_str = str(cell).replace(",", "").replace(" ", "").strip()
-                                            try:
-                                                nums.append(float(cell_str))
-                                            except ValueError:
-                                                pass
-                                    if nums:
-                                        val = nums[0]  # First numeric column = current year
-                                        debt_components.append({
-                                            "label": row_text[:80],
-                                            "value": val
-                                        })
-                                        print(f"[Parser] Borrowings detected: {row_text[:60]} → {val}")
-                                        logger.info(f"Borrowings detected: {row_text[:60]} → {val}")
+                                    val = self._extract_current_year_value(row, note_col_idx)
+                                    if val is not None and val > 0:
+                                        scaled = val * (multiplier if val < 1e7 else 1.0)
+                                        debt_components.append({"label": row_text[:80], "value": scaled})
+                                        logger.info(f"Borrowings detected: {row_text[:60]} -> {scaled:,.0f}")
                                     break
 
         except Exception as e:
             logger.warning(f"pdfplumber table extraction error: {e}")
             return {}
 
+        if total_rows:
+            # Prefer explicit Total Borrowings row to avoid double-counting sub-items
+            total = max(r["value"] for r in total_rows)
+            logger.info(f"Computed total debt from total row: {total:,.0f}")
+            return {"debt_components": total_rows, "total_debt_computed": total}
+
         if not debt_components:
-            print("[Parser] No borrowings line items found in tables.")
             return {}
 
-        # Compute total debt from components
         total = sum(d["value"] for d in debt_components)
-        print(f"[Parser] Computed total debt from {len(debt_components)} components: {total}")
-        logger.info(f"Computed total debt: {total} from {len(debt_components)} components")
-
+        logger.info(f"Computed total debt: {total:,.0f} from {len(debt_components)} components")
         return {"debt_components": debt_components, "total_debt_computed": total}
 
     # ------------------------------------------------------------------
@@ -286,22 +380,14 @@ class DocumentParser:
             raise FinancialExtractionError("Gemini client not available. Check GEMINI_API_KEY.")
 
         text = self.prepare_text_for_extraction(financial_pages)
+        logger.debug(f"Prepared Gemini input ({len(text)} chars)")
 
-        # Save debug file
-        try:
-            with open("debug_gemini_input.txt", "w", encoding="utf-8") as f:
-                f.write(text)
-            print(f"[Parser] Saved Gemini input ({len(text)} chars) → debug_gemini_input.txt")
-        except Exception:
-            pass
-
-        # Run pdfplumber debt extraction in parallel if file_path provided
+        # Run pdfplumber debt extraction if file_path provided
         pdfplumber_debt = {}
         if file_path:
             bs_page_numbers = [
                 p["page_number"] for p in financial_pages if p.get("has_bs_kw")
             ]
-            print(f"[Parser] Balance sheet pages for pdfplumber: {bs_page_numbers}")
             pdfplumber_debt = self.extract_borrowings_from_tables(file_path, bs_page_numbers)
 
         prompt = f"""You are a financial data extraction expert specializing in Indian corporate annual reports.
@@ -314,19 +400,23 @@ CRITICAL RULES:
 3. UNIT HANDLING — CRITICAL:
    - If page header says "(in Lakhs)" or "Rs. in Lakh" → multiply extracted number by 100,000
    - If page header says "(in Crores)" or "Rs. in Crore" → multiply extracted number by 10,000,000
+   - If page header says "(in Millions)" → multiply extracted number by 1,000,000
    - Example: if header = "(in Lakh)" and value shown = 4949 → output 494900000
    - If numbers are already 9+ digits, use as-is
 4. REQUIRED FIELDS (current year, i.e. the FIRST/LEFT data column after labels):
    - "revenue": Revenue from Operations or Total Revenue or Turnover
    - "net_profit": Profit for the year / Profit after tax / PAT
-   - "total_debt": SUM of Long-Term Borrowings + Short-Term Borrowings + Lease Liabilities + Current Maturities of LT Debt. If ALL borrowing lines show Nil/0/-, output 0.
+   - "total_debt": SUM of Long-Term Borrowings + Short-Term Borrowings + Debt Securities + Lease Liabilities + Current Maturities of LT Debt. If ALL borrowing lines show Nil/0/-, output 0.
    - "equity": Total Equity or Shareholders Equity or Total Net Worth
    - "operating_cash_flow": Net Cash from Operating Activities (from Cash Flow Statement)
-5. MULTI-YEAR: If the document has prior year columns, ALSO extract:
+5. EXTENDED FIELDS (extract if present in P&L, otherwise output 0):
+   - "ebitda": EBITDA or Operating Profit before Depreciation & Finance Costs (or PBT + Finance Costs + Depreciation)
+   - "interest_expense": Finance Costs / Interest Expense
+6. MULTI-YEAR: If the document has prior year columns, ALSO extract:
    - "revenue_prior_year": prior year Revenue from Operations (for growth calculation)
    - "net_profit_prior_year": prior year PAT
    If prior year not available, omit these fields.
-6. If a field is genuinely absent from the document, output 0.
+7. If a field is genuinely absent from the document, output 0.
 
 Required JSON:
 {{
@@ -335,6 +425,8 @@ Required JSON:
   "total_debt": <number>,
   "equity": <number>,
   "operating_cash_flow": <number>,
+  "ebitda": <number>,
+  "interest_expense": <number>,
   "revenue_prior_year": <number or omit>,
   "net_profit_prior_year": <number or omit>
 }}
@@ -378,17 +470,17 @@ Document text:
 
                     extracted = json.loads(clean)
 
-                    # Override total_debt with pdfplumber if Gemini returned 0
+                    # Override total_debt with pdfplumber ONLY when Gemini returned 0
                     gemini_debt = float(extracted.get("total_debt") or 0)
                     plumber_debt = float(pdfplumber_debt.get("total_debt_computed") or 0)
 
                     if gemini_debt == 0 and plumber_debt > 0:
                         logger.info(f"Overriding Gemini debt=0 with pdfplumber debt={plumber_debt}")
-                        print(f"[Parser] Debt override: Gemini=0, pdfplumber={plumber_debt}")
                         extracted["total_debt"] = plumber_debt
                     elif plumber_debt > 0 and abs(plumber_debt - gemini_debt) / max(gemini_debt, 1) > 0.3:
-                        logger.warning(f"Debt discrepancy: Gemini={gemini_debt}, pdfplumber={plumber_debt}. Using pdfplumber.")
-                        extracted["total_debt"] = plumber_debt
+                        logger.warning(
+                            f"Debt discrepancy note: Gemini={gemini_debt:,.0f}, pdfplumber={plumber_debt:,.0f}. Keeping Gemini value."
+                        )
 
                     logger.info(f"Final extracted values [{model_name}]: {extracted}")
                     print(f"[Parser] Extracted financial data: {extracted}")
@@ -441,14 +533,15 @@ Document text:
         # (Gemini returned the raw Lakh figure instead of absolute rupees)
         if 0 < revenue < 100_000:
             logger.warning(
-                f"Revenue {revenue} looks too small (unit error?). "
-                f"Attempting 100x correction: {revenue * 100}"
+                f"Revenue {revenue} looks too small (Lakh unit error?). "
+                f"Applying 100,000x correction: {revenue * 100_000}"
             )
-            print(f"[Parser] WARNING: Revenue={revenue} < ₹1 Lakh. Multiplying by 100 (Lakh→absolute).")
             data["revenue"] = revenue * 100_000
-            # Apply same correction to other fields if they are proportional
-            for field in ["net_profit", "total_debt", "equity", "operating_cash_flow"]:
-                v = data.get(field, 0)
+            for field in [
+                "net_profit", "total_debt", "equity", "operating_cash_flow",
+                "ebitda", "interest_expense", "revenue_prior_year", "net_profit_prior_year",
+            ]:
+                v = data.get(field)
                 if isinstance(v, (int, float)) and v != 0:
                     data[field] = v * 100_000
             logger.info(f"Corrected values: {data}")
