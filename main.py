@@ -19,7 +19,8 @@ import shutil
 import uuid
 import time
 import logging
-from typing import Dict, Any
+from typing import Dict, Any, Optional
+from utils.structured_inputs import parse_gst_bytes, parse_bank_bytes
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Security, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -102,6 +103,7 @@ async def analyze_company(
     company_name: str = Form(...),
     file: UploadFile = File(...),
     request_id: str = Form(""),        # frontend sends its own ID so polling matches
+    field_notes: str = Form(""),
     _: None = Depends(verify_api_key)
 ):
     """
@@ -137,7 +139,8 @@ async def analyze_company(
         result = run_credit_analysis(
             document_path=temp_file_path,
             company_name=company_name.strip(),
-            request_id=request_id
+            request_id=request_id,
+            field_notes=field_notes,
         )
 
         if result.get("status") in ("error", "failed"):
@@ -193,6 +196,10 @@ async def analyze_caf(
     tenure_months: int = Form(60),
     interest_rate_percent: float = Form(10.0),
     collateral_value: float = Form(0),
+    # Optional due diligence & structured uploads
+    field_notes: str = Form(""),
+    gst_file: Optional[UploadFile] = File(None),
+    bank_file: Optional[UploadFile] = File(None),
     _: None = Depends(verify_api_key)
 ):
     """
@@ -249,12 +256,39 @@ async def analyze_caf(
             "collateral_value":       collateral_value,
         }
 
+        gst_data = None
+        bank_data = None
+        transactions = []
+        if gst_file and gst_file.filename:
+            try:
+                gst_raw = await gst_file.read()
+                parsed_gst, gst_txs = parse_gst_bytes(gst_raw, gst_file.filename)
+                if parsed_gst:
+                    gst_data = parsed_gst
+                transactions.extend(gst_txs)
+            except Exception as parse_err:
+                raise HTTPException(status_code=400, detail=f"Invalid GST file: {parse_err}")
+
+        if bank_file and bank_file.filename:
+            try:
+                bank_raw = await bank_file.read()
+                parsed_bank, bank_txs = parse_bank_bytes(bank_raw, bank_file.filename)
+                if parsed_bank:
+                    bank_data = parsed_bank
+                transactions.extend(bank_txs)
+            except Exception as parse_err:
+                raise HTTPException(status_code=400, detail=f"Invalid bank statement file: {parse_err}")
+
         # ── Phase B: Full 12-step pipeline with CAF signals ───────────────
         pipeline_result = run_credit_analysis(
             document_path=temp_file_path,
             company_name=company_name.strip(),
             request_id=request_id,
             caf_data=caf_input,
+            field_notes=field_notes,
+            gst_data=gst_data,
+            bank_data=bank_data,
+            transactions=transactions or None,
         )
 
         if pipeline_result.get("status") in ("error", "failed"):

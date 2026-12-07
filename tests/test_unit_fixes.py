@@ -143,3 +143,24 @@ def test_api_analyze_company_returns_422_on_error():
     assert resp.status_code == 422
     body = resp.json()
     assert body["detail"]["missing_fields"] == ["revenue"]
+
+
+def test_structured_inputs_and_insights_processor():
+    from utils.structured_inputs import parse_gst_bytes, parse_bank_bytes
+
+    gst_csv = b"month,taxable_value,from,to\nApr,5000000,CompA,CompB\nMay,5000000,CompB,CompA\n"
+    gst_summary, gst_txs = parse_gst_bytes(gst_csv, "gst.csv")
+    assert gst_summary["gst_turnover"] == pytest.approx(10_000_000)
+    assert len(gst_txs) == 2
+
+    bank_csv = b"date,description,debit\n2025-01-01,Cheque bounce NSF,100000\n2025-01-02,Cash ATM withdrawal,600000\n2025-01-03,Related party transfer,200000\n"
+    bank_summary, _ = parse_bank_bytes(bank_csv, "bank.csv")
+    assert bank_summary["cheque_bounces"] == 1
+    assert bank_summary["unusual_withdrawals"] == 1
+    assert bank_summary["related_party_transfers"] == 1
+
+    neg = InsightsProcessor().process("Factory capacity only 30%, machinery idle")
+    assert neg["available"] is True and neg["insight_risk_adjustment"] == 8
+    pos = InsightsProcessor().process("Plant at full capacity with strong order book")
+    assert pos["available"] is True and pos["insight_risk_adjustment"] == -4
+
