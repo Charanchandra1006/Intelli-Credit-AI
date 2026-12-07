@@ -52,6 +52,7 @@ vectors/
 # Data & Config 
 mock_data/
 temp/
+sample_docs/
 
 # Exclude batch files but keep start_all.bat
 *.bat
@@ -61,13 +62,8 @@ temp/
 *.pdf
 *.pptx
 
-# Exclude specific scripts and tests
+# Exclude debug outputs & generated artifacts
 models.txt
-list_models.py
-test_gemini.py
-test_json.py
-test_parser.py
-test_pipeline.py
-
-# Exclude debug scripts
-debug_*.py
+debug_output.txt
+debug_financial_text.txt
+debug_gemini_input.txt
