@@ -12,6 +12,7 @@ __pycache__/
 out/
 build/
 .swc/
+*.tsbuildinfo
 
 # Environment variables
 .env
