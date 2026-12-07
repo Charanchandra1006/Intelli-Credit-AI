@@ -9,10 +9,19 @@ class VectorStore:
         logger.info(f"Initializing Vector Store (Pinecone) for index: {index_name}...")
         self.connected = False
         try:
-            from pinecone import Pinecone
+            from pinecone import Pinecone, ServerlessSpec
             api_key = os.getenv("PINECONE_API_KEY", "mock")
             if api_key != "mock" and api_key:
                 self.pc = Pinecone(api_key=api_key)
+                existing = [idx.name for idx in self.pc.list_indexes()]
+                if index_name not in existing:
+                    logger.info(f"Creating Pinecone serverless index '{index_name}' (dim=1024, cosine)...")
+                    self.pc.create_index(
+                        name=index_name,
+                        dimension=1024,
+                        metric="cosine",
+                        spec=ServerlessSpec(cloud="aws", region="us-east-1"),
+                    )
                 self.index = self.pc.Index(index_name)
                 self.connected = True
                 logger.info("Connected to Pinecone successfully.")
