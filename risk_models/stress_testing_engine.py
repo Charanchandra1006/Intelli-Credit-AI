@@ -39,7 +39,9 @@ class StressTestingEngine:
         interest_exp = float(data.get("interest_expense") or 0)
 
         if affordability and float(affordability.get("annual_debt_service") or 0) > 0:
-            base_ads = float(affordability["annual_debt_service"])
+            new_loan_ads = float(affordability["annual_debt_service"])
+            existing_interest = interest_exp if interest_exp > 0 else (total_debt * 0.09 if total_debt > 0 else 0.0)
+            base_ads = new_loan_ads + existing_interest
             loan_principal = float(affordability.get("debt_after_loan") or total_debt)
         elif total_debt > 0:
             # Approximate existing annual debt service (interest + 5-yr principal amortization)

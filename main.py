@@ -279,12 +279,16 @@ async def analyze_caf(
 
         prog.complete(request_id)
 
+        profile = dict(caf_result["company_profile"])
+        if not profile.get("company_name") or profile["company_name"] == "Unknown":
+            profile["company_name"] = company_name.strip()
+
         return {
             **pipeline_result,
             "request_id":       request_id,
             # CAF enrichments
             "caf_data":         caf_input,
-            "company_profile":  caf_result["company_profile"],
+            "company_profile":  profile,
             "segments":         caf_result["segments"],
             "management":       caf_result["management"],
             "caf_risk_flags":   caf_result["risk_flags"],
