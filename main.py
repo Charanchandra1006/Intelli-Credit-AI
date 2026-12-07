@@ -11,6 +11,8 @@ Security: requires X-API-Key header. Set INTELLI_CREDIT_API_KEY in .env.
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 os.environ["OMP_NUM_THREADS"] = "1"
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 # ─────────────────────────────────────────────────────────────────────────────
 
 import shutil

@@ -6,25 +6,25 @@ xgboost>=2.0.0
 
 # NLP & Deep Learning Frameworks
 torch>=2.0.0
-transformers>=4.35.0
-sentence-transformers>=2.2.2
+transformers>=4.44.0,<5.0.0
+sentence-transformers>=3.0.0,<5.0.0
 
 # Document AI & Extraction
 PyMuPDF>=1.23.0    # fitz
-python-doctr[torch]>=0.7.0
+pdfplumber>=0.11.0
+# Optional OCR for scanned PDFs:
+# python-doctr[torch]>=0.7.0
 
-# LLM Providers & Agents
+# LLM Providers & Web Intelligence
 google-genai>=0.1.0
-langchain>=0.1.0
+tavily-python>=0.5.0
 
 # Vector Database
-pinecone-client>=3.0.0
+pinecone>=5.0.0
 
-# Explainability
-shap>=0.44.0
-lime>=0.2.0.1
-
-# Integration preparation (Backend team)
+# API & Integration
 fastapi>=0.109.0
 uvicorn>=0.27.0
+python-multipart>=0.0.9
 python-dotenv>=1.0.0
+requests>=2.31.0
