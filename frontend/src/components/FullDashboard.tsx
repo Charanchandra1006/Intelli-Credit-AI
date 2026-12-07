@@ -637,6 +637,7 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
         data.gst_analysis?.available ||
         data.bank_statement_analysis?.available ||
         data.circular_trading?.available ||
+        data.due_diligence_insights?.available ||
         (data.early_warning_signals && data.early_warning_signals.length > 0) ||
         data.monitoring_alert?.message) && (
         <SectionCard
@@ -725,6 +726,28 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                     </div>
                   ),
               )}
+            </div>
+          )}
+
+          {data.due_diligence_insights?.available && (
+            <div className="mb-5 bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold text-indigo-700 mb-1">
+                  Officer Due Diligence Notes
+                </p>
+                <p className="text-xs text-slate-700">
+                  {data.due_diligence_insights.reason}
+                </p>
+              </div>
+              <StatusBadge
+                status={
+                  data.due_diligence_insights.insight_risk_adjustment > 0
+                    ? `+${data.due_diligence_insights.insight_risk_adjustment} RISK`
+                    : data.due_diligence_insights.insight_risk_adjustment < 0
+                      ? `${data.due_diligence_insights.insight_risk_adjustment} RISK`
+                      : "NEUTRAL"
+                }
+              />
             </div>
           )}
 

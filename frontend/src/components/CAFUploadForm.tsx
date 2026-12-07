@@ -40,6 +40,10 @@ interface CAFFormState {
   tenureMonths: string;
   interestRatePercent: string;
   collateralValue: string;
+  // Step 2 — Optional Due Diligence & Structured Files
+  fieldNotes: string;
+  gstFile: File | null;
+  bankFile: File | null;
 }
 
 const INITIAL: CAFFormState = {
@@ -51,6 +55,9 @@ const INITIAL: CAFFormState = {
   tenureMonths: "60",
   interestRatePercent: "10",
   collateralValue: "",
+  fieldNotes: "",
+  gstFile: null,
+  bankFile: null,
 };
 
 export function CAFUploadForm() {
@@ -98,6 +105,15 @@ export function CAFUploadForm() {
     formData.append("tenure_months", form.tenureMonths);
     formData.append("interest_rate_percent", form.interestRatePercent);
     formData.append("collateral_value", form.collateralValue || "0");
+    if (form.fieldNotes.trim()) {
+      formData.append("field_notes", form.fieldNotes.trim());
+    }
+    if (form.gstFile) {
+      formData.append("gst_file", form.gstFile);
+    }
+    if (form.bankFile) {
+      formData.append("bank_file", form.bankFile);
+    }
 
     try {
       const res = await fetch(`${API_BASE}/analyze-caf`, {
@@ -393,6 +409,54 @@ export function CAFUploadForm() {
               </span>
             </div>
           )}
+
+          {/* Optional Due Diligence & Banking Inputs */}
+          <div className="border-t pt-4 space-y-3">
+            <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wide">
+              Optional Due Diligence & Structured Feeds
+            </h3>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Field Visit / Credit Officer Notes
+              </label>
+              <textarea
+                rows={2}
+                value={form.fieldNotes}
+                onChange={(e) => set("fieldNotes", e.target.value)}
+                placeholder="e.g. Plant operating at 80% capacity, strong order book"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs
+                  focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:bg-white transition-all"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  GST Returns (CSV / JSON)
+                </label>
+                <input
+                  type="file"
+                  accept=".csv,.json,text/csv,application/json"
+                  onChange={(e) => set("gstFile", e.target.files?.[0] ?? null)}
+                  className="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md
+                    file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-600
+                    hover:file:bg-indigo-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Bank Statement (CSV / JSON)
+                </label>
+                <input
+                  type="file"
+                  accept=".csv,.json,text/csv,application/json"
+                  onChange={(e) => set("bankFile", e.target.files?.[0] ?? null)}
+                  className="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md
+                    file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-600
+                    hover:file:bg-indigo-100"
+                />
+              </div>
+            </div>
+          </div>
 
           <div className="flex gap-3">
             <button
