@@ -17,7 +17,7 @@ Step 11 — SHAP risk factor explainability
 Step 12 — Gemini CAM generation (9-section bank-grade memo)
 """
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 from utils.logger import get_logger
 from ai_models.document_ai.parser import DocumentParser, FinancialExtractionError
@@ -93,6 +93,11 @@ class AIPipelineEngine:
         reconciliation: Optional[Dict[str, Any]] = None,
         affordability: Optional[Dict[str, Any]] = None,
         caf_decision: Optional[Dict[str, Any]] = None,
+        # Optional structured & due diligence inputs
+        field_notes: str = "",
+        gst_data: Optional[Dict[str, Any]] = None,
+        bank_data: Optional[Dict[str, Any]] = None,
+        transactions: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Execute the full 12-step underwriting pipeline.
@@ -228,6 +233,31 @@ class AIPipelineEngine:
                 risk_score=risk_prediction.get("risk_score", 0)
             )
 
+            # ── Structured, Due Diligence & Enterprise Integrations ─────────────
+            logger.info("Executing advanced enterprise analytics...")
+            gst_payload = None
+            if gst_data:
+                gst_payload = dict(gst_data)
+                if not gst_payload.get("financial_revenue"):
+                    gst_payload["financial_revenue"] = financial_data.get("revenue", 0)
+
+            gst_res = self.gst_analyzer.analyze(gst_payload)
+            bank_res = self.bank_analyzer.analyze(bank_data)
+            insight_res = self.insights_processor.process(field_notes)
+            circular_res = self.circular_detector.detect(transactions or [])
+
+            # Incorporate optional field-note & structured risk adjustments cleanly
+            adj = int(insight_res.get("insight_risk_adjustment") or 0)
+            if gst_res.get("available") and (gst_res.get("variance_pct") or 0) > 15:
+                adj += 8
+            if bank_res.get("available") and (bank_res.get("cash_flow_risk_score") or 0) > 60:
+                adj += 6
+            if circular_res.get("available") and circular_res.get("circular_trading_risk") == "HIGH":
+                adj += 10
+            if adj != 0:
+                adjusted_score = int(min(max(risk_prediction["risk_score"] + adj, 0), 100))
+                risk_prediction["risk_score"] = adjusted_score
+
             # ── Final credit decision (unified engine-level + CAF) ─────────────
             unified_decision = None
             if affordability and reconciliation:
@@ -249,11 +279,6 @@ class AIPipelineEngine:
                     reconciliation=reconciliation,
                 )
 
-            # ── Advanced Enterprise Integrations ───────────────────────────────
-            logger.info("Executing advanced enterprise analytics...")
-            gst_res = self.gst_analyzer.analyze(None)
-            bank_res = self.bank_analyzer.analyze(None)
-            insight_res = self.insights_processor.process("")
             mca_res = self.mca_analyzer.analyze(company_name)
             litigation_res = self.litigation_analyzer.analyze(
                 company_name,
@@ -261,7 +286,6 @@ class AIPipelineEngine:
                 retrieved_chunks=retrieved_chunks,
             )
             shareholding_res = self.shareholding_parser.parse(document_path)
-            circular_res = self.circular_detector.detect([])
             warning_res = self.early_warning.detect_signals(
                 financial_data,
                 {

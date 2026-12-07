@@ -3,7 +3,7 @@ api_interface.py — Singleton pipeline wrapper.
 Initializes the AIPipelineEngine once at startup for model/cache reuse.
 Exposes run_credit_analysis() for both /analyze-company and /analyze-caf endpoints.
 """
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from pipeline_engine import AIPipelineEngine
 from utils.logger import get_logger
 import utils.progress as prog
@@ -28,6 +28,11 @@ def run_credit_analysis(
     reconciliation: Optional[Dict[str, Any]] = None,
     affordability: Optional[Dict[str, Any]] = None,
     caf_decision: Optional[Dict[str, Any]] = None,
+    # Optional structured & due diligence inputs
+    field_notes: str = "",
+    gst_data: Optional[Dict[str, Any]] = None,
+    bank_data: Optional[Dict[str, Any]] = None,
+    transactions: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Execute the full 12-step underwriting pipeline.
@@ -54,6 +59,10 @@ def run_credit_analysis(
             reconciliation=reconciliation,
             affordability=affordability,
             caf_decision=caf_decision,
+            field_notes=field_notes,
+            gst_data=gst_data,
+            bank_data=bank_data,
+            transactions=transactions,
         )
     except Exception as e:
         logger.error(f"[API] Unexpected error: {e}", exc_info=True)

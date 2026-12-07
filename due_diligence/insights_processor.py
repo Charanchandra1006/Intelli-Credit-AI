@@ -1,5 +1,15 @@
-"""Due Diligence Field Insights Processor — only evaluates supplied officer notes."""
+"""Due Diligence Field Insights Processor — evaluates officer site-visit and interview notes."""
 from typing import Dict, Any
+
+
+NEGATIVE_KEYWORDS = (
+    "idle", "shutdown", "shut down", "low capacity", "strike",
+    "default", "dispute", "sealed", "seized", "overdue", "underutilized",
+)
+POSITIVE_KEYWORDS = (
+    "full capacity", "high capacity", "expanding", "expansion",
+    "strong order book", "modern machinery", "well maintained",
+)
 
 
 class InsightsProcessor:
@@ -14,8 +24,10 @@ class InsightsProcessor:
             }
         lo = cleaned.lower()
         adj = 0
-        if any(k in lo for k in ("idle", "shutdown", "low capacity", "strike", "default", "dispute")):
+        if any(k in lo for k in NEGATIVE_KEYWORDS):
             adj = 8
+        elif any(k in lo for k in POSITIVE_KEYWORDS):
+            adj = -4
         return {
             "available": True,
             "status": "analyzed",
