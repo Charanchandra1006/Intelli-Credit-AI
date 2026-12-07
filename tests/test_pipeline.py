@@ -22,8 +22,8 @@ def run_tests():
     logger.info("1. Running full end-to-end credit analysis...")
     result = run_credit_analysis(document_path, company_name)
     
-    if result.get("status") == "failed":
-        logger.error(f"Pipeline Test Failed! Error: {result.get('error')}")
+    if result.get("status") in ("error", "failed"):
+        logger.error(f"Pipeline Test Failed! Error: {result.get('message') or result.get('error')}")
         return
     
     logger.info("2. Validating output components exist...")

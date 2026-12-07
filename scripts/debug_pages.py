@@ -12,7 +12,7 @@ for p in pdfs:
     print(f"  {p} ({os.path.getsize(p)} bytes)")
 
 if not pdfs:
-    print("No PDF found! Please copy Annual-Report-2024-25.pdf into D:\\AI_Engine\\")
+    print("No PDF found! Please copy an annual report PDF into D:\\AI_Engine\\sample_docs\\")
     exit(1)
 
 # Use the first valid PDF

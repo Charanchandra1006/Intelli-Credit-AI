@@ -3,7 +3,7 @@
 **Intelli-Credit** is a production-grade AI Credit Risk & Loan Underwriting Engine for automated corporate lending decisions. It ingests annual reports (PDFs) and a Credit Application Form (CAF), extracts real financial statements, reconciles declared data against PDF data, computes loan affordability, and generates a structured **Credit Appraisal Memorandum (CAM)** — all driven by genuine document data with zero synthetic fallbacks.
 
 > ⚡ **Hardware Adaptive** — automatically uses GPU (CUDA) when available, falls back to CPU seamlessly.
-> 🔁 **Gemini Model Fallback** — tries `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-1.5-flash` when quota is exhausted.
+> 🔁 **Gemini Model Fallback** — tries `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-flash-latest` when quota is exhausted.
 > 📊 **Real-Time Progress** — frontend polls `/progress/{request_id}` every 1.5 s for live step feedback during analysis.
 
 ---
@@ -78,7 +78,7 @@ User (Browser)
 
 - **No mock financial outputs** — if extraction fails, the API returns a structured error
 - **No synthetic growth rates** — `revenue_growth = null` when multi-year data unavailable
-- **Gemini model fallback chain** — `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-1.5-flash` on 429 quota errors
+- **Gemini model fallback chain** — `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-flash-latest` on 429 quota errors
 - **Smart page selection** — 3-bucket strategy (P&L / BS / CF) ensures balanced data extraction
 - **Indian unit handling** — Crore/Lakh automatically converted to absolute rupees
 - **Pinecone-optional** — RAG embedding skipped gracefully when Pinecone is offline
@@ -94,8 +94,8 @@ User (Browser)
 | **Backend Framework**        | FastAPI + Uvicorn                                |
 | **Language**                 | Python 3.10+                                     |
 | **PDF Processing & OCR**     | PyMuPDF + pdfplumber + **DocTR OCR**             |
-| **Financial Extraction LLM** | Google Gemini 2.5/2.0/1.5 Flash (fallback chain) |
-| **CAM Generation LLM**       | Google Gemini 2.5/2.0/1.5 Flash (fallback chain) |
+| **Financial Extraction LLM** | Google Gemini 2.5 / 2.0 / Flash-Latest (fallback) |
+| **CAM Generation LLM**       | Google Gemini 2.5 / 2.0 / Flash-Latest (fallback) |
 | **Financial NLP**            | ProsusAI FinBERT                                 |
 | **External Data Oracles**    | MCA, GST, Litigation, Bank Statement Analyzers   |
 | **Embeddings**               | BAAI/bge-large-en                                |
@@ -152,10 +152,16 @@ AI_Engine/
 │   └── shap_explainer.py             # SHAP-inspired factor labels from real ratios
 │
 ├── utils/
-│   ├── device.py                     # GPU/CPU auto-detection (KMP_DUPLICATE_LIB_OK fix)
-│   ├── progress.py                   # In-memory pipeline progress tracker (11 steps)
+│   ├── device.py                     # GPU/CPU auto-detection (KMP_DUPLICATE_LIB_OK + HF fixes)
+│   ├── progress.py                   # In-memory pipeline progress tracker (12 steps)
+│   ├── structured_inputs.py          # CSV/JSON parsers for optional GST & bank statements
 │   ├── logger.py                     # Structured logging
 │   └── validators.py                 # Output schema validation
+│
+├── tests/                            # Pytest unit/API suite & manual integration scripts
+├── scripts/                          # Diagnostic & model listing utilities
+├── docs/                             # Detailed project report & presentation deck
+├── sample_docs/                      # Local sample PDFs (gitignored)
 │
 └── frontend/                         # Next.js 14 dashboard
     └── src/
@@ -190,7 +196,7 @@ INTELLI_CREDIT_API_KEY=your_secret_key     # Optional — enables X-API-Key auth
 
 > **Security**: All keys are `.gitignore`'d. Never commit `.env` to git.
 > **HuggingFace Token**: NOT required. All models (FinBERT, DeBERTa, BGE) are public. `HF_TOKEN` only improves first-time download speed.
-> **Gemini Quota**: Free tier = 20 requests/day per model. System auto-falls back: `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-1.5-flash`. Use a paid API key for production.
+> **Gemini Quota**: Free tier = 20 requests/day per model. System auto-falls back: `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-flash-latest`. Use a paid API key for production.
 
 ---
 
@@ -208,7 +214,6 @@ venv\Scripts\activate
 
 # 3. Install Python dependencies
 pip install -r requirements.txt
-pip install pdfplumber
 
 # 4. Install frontend dependencies
 cd frontend
@@ -295,6 +300,9 @@ Fields:
   tenure_months           int    (default: 60)
   interest_rate_percent   float  (default: 10.0)
   collateral_value        number (₹)
+  field_notes             string (optional — credit officer site-visit notes)
+  gst_file                file   (optional — GST returns CSV/JSON)
+  bank_file               file   (optional — bank statement CSV/JSON)
 ```
 
 ```json
@@ -450,5 +458,5 @@ The frontend polls `GET /progress/{request_id}` every 1.5 seconds during analysi
 | DSCR < 1.0                      | ❌ `REJECT` decision output                          |
 | Pinecone offline                | ✅ Embedding skipped, pipeline continues             |
 | Tavily offline                  | ✅ Neutral research placeholder                      |
-| Gemini 429 (quota exhausted)    | ✅ Tries 2.0-flash, then 1.5-flash automatically     |
+| Gemini 429 (quota exhausted)    | ✅ Tries 2.0-flash, then flash-latest automatically  |
 | All Gemini models exhausted     | ⚠️ Local structured CAM generated as fallback        |
