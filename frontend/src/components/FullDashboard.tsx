@@ -67,6 +67,7 @@ function StatusBadge({
     "CONDITIONAL APPROVAL": "bg-amber-500 text-white border-amber-500",
     FLAG: "bg-red-50 text-red-700 border-red-200",
     "HIGH RISK": "bg-red-50 text-red-700 border-red-200",
+    UNSECURED: "bg-amber-50 text-amber-700 border-amber-200",
     RISKY: "bg-red-50 text-red-700 border-red-200",
     REJECT: "bg-red-600 text-white border-red-600",
     HIGH: "bg-red-100 text-red-700 border-red-200",
@@ -320,14 +321,11 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                   border: "1px solid #e2e8f0",
                 }}
               />
-              {barData.map((_, i) => (
-                <Bar
-                  key={i}
-                  dataKey="value"
-                  fill={BAR_COLORS[i % BAR_COLORS.length]}
-                  radius={[4, 4, 0, 0]}
-                />
-              ))}
+              <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                {barData.map((_, i) => (
+                  <Cell key={i} fill={BAR_COLORS[i % BAR_COLORS.length]} />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         )}
@@ -457,15 +455,19 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                 Loan-to-Value
               </p>
               <p className="text-2xl font-bold text-slate-800">
-                {((afford.ltv ?? 0) * 100).toFixed(1)}%
+                {afford.ltv_status === "UNSECURED"
+                  ? "N/A"
+                  : `${((afford.ltv ?? 0) * 100).toFixed(1)}%`}
               </p>
               <StatusBadge status={afford.ltv_status} />
               <p className="text-[10px] text-slate-400 mt-1.5">
-                {afford.ltv_status === "SAFE"
-                  ? "<60% — well secured"
-                  : afford.ltv_status === "MODERATE"
-                    ? "60-80% — adequate cover"
-                    : ">80% — undercollateralised"}
+                {afford.ltv_status === "UNSECURED"
+                  ? "No collateral provided"
+                  : afford.ltv_status === "SAFE"
+                    ? "<60% — well secured"
+                    : afford.ltv_status === "MODERATE"
+                      ? "60-80% — adequate cover"
+                      : ">80% — undercollateralised"}
               </p>
             </div>
             <div className="rounded-xl border p-4 text-center">
@@ -629,35 +631,103 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
         </div>
       </SectionCard>
 
-      {/* ── Enterprise AI & Due Diligence ──────────────────────────────────── */}
-      {(data.circular_trading || data.gst_analysis || data.early_warning_signals) && (
+      {/* ── Enterprise AI & Stress Analytics ───────────────────────────────── */}
+      {(data.stress_testing?.available ||
+        data.shareholding_pattern?.available ||
+        data.gst_analysis?.available ||
+        data.bank_statement_analysis?.available ||
+        data.circular_trading?.available ||
+        (data.early_warning_signals && data.early_warning_signals.length > 0) ||
+        data.monitoring_alert?.message) && (
         <SectionCard
-          title="Enterprise AI Analytics"
+          title="Stress Testing & Risk Monitoring"
           icon={<ShieldCheck className="w-4 h-4" />}
         >
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
-            <MetricCard
-              label="GST Variance"
-              value={data.gst_analysis?.variance_pct != null ? `${data.gst_analysis.variance_pct}%` : "—"}
-              color={data.gst_analysis?.variance_pct > 10 ? "red" : "emerald"}
-            />
-            <MetricCard
-              label="Circular Trading Risk"
-              value={data.circular_trading?.circular_trading_risk || "—"}
-              color={data.circular_trading?.circular_trading_risk === "HIGH" ? "red" : "emerald"}
-            />
-            <MetricCard
-              label="Pledged Shares"
-              value={data.shareholding_pattern?.pledged_shares_pct != null ? `${data.shareholding_pattern.pledged_shares_pct}%` : "—"}
-              color={data.shareholding_pattern?.pledged_shares_pct > 40 ? "red" : "indigo"}
-            />
-            <MetricCard
-              label="Cash Flow Risk Score"
-              value={data.bank_statement_analysis?.cash_flow_risk_score != null ? String(data.bank_statement_analysis.cash_flow_risk_score) : "—"}
-              color={data.bank_statement_analysis?.cash_flow_risk_score > 60 ? "red" : "amber"}
-            />
-          </div>
-          
+          {/* Only render external/unbacked module metrics when genuinely provided/available */}
+          {(data.gst_analysis?.available ||
+            data.circular_trading?.available ||
+            data.shareholding_pattern?.available ||
+            data.bank_statement_analysis?.available) && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
+              {data.gst_analysis?.available && (
+                <MetricCard
+                  label="GST Variance"
+                  value={`${data.gst_analysis.variance_pct}%`}
+                  color={data.gst_analysis.variance_pct > 10 ? "red" : "emerald"}
+                />
+              )}
+              {data.circular_trading?.available && (
+                <MetricCard
+                  label="Circular Trading Risk"
+                  value={data.circular_trading.circular_trading_risk}
+                  color={data.circular_trading.circular_trading_risk === "HIGH" ? "red" : "emerald"}
+                />
+              )}
+              {data.shareholding_pattern?.available && (
+                <MetricCard
+                  label={
+                    data.shareholding_pattern.pledged_shares_pct != null
+                      ? "Pledged Shares"
+                      : "Promoter Holding"
+                  }
+                  value={
+                    data.shareholding_pattern.pledged_shares_pct != null
+                      ? `${data.shareholding_pattern.pledged_shares_pct}%`
+                      : `${data.shareholding_pattern.promoter_ownership_pct ?? "—"}%`
+                  }
+                  color={
+                    (data.shareholding_pattern.pledged_shares_pct ?? 0) > 40
+                      ? "red"
+                      : "indigo"
+                  }
+                />
+              )}
+              {data.bank_statement_analysis?.available && (
+                <MetricCard
+                  label="Cash Flow Risk Score"
+                  value={String(data.bank_statement_analysis.cash_flow_risk_score)}
+                  color={data.bank_statement_analysis.cash_flow_risk_score > 60 ? "red" : "amber"}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Stress Testing Scenarios */}
+          {data.stress_testing?.available && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
+              {[
+                {
+                  label: "Revenue / EBITDA -20%",
+                  item: data.stress_testing.scenario_revenue_drop_20pct,
+                },
+                {
+                  label: "Interest Rate +200 bps",
+                  item: data.stress_testing.scenario_interest_rate_up_200bps,
+                },
+                {
+                  label: "Sector Downturn (-25% / +150 bps)",
+                  item: data.stress_testing.scenario_sector_downturn,
+                },
+              ].map(
+                ({ label, item }) =>
+                  item && (
+                    <div
+                      key={label}
+                      className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="text-xs text-slate-500 font-medium">{label}</p>
+                        <p className="text-lg font-bold text-slate-800 mt-0.5">
+                          DSCR {item.dscr?.toFixed(2)}x
+                        </p>
+                      </div>
+                      <StatusBadge status={item.risk} />
+                    </div>
+                  ),
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {data.early_warning_signals && data.early_warning_signals.length > 0 && (
               <div className="bg-red-50 border border-red-100 rounded-xl p-4">
@@ -673,14 +743,32 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                 </div>
               </div>
             )}
-            
-            {data.monitoring_alert?.alert && (
-              <div className="bg-amber-50 border border-amber-100 rounded-xl p-4">
-                <p className="text-xs font-bold text-amber-700 mb-2 flex flex-row items-center gap-1">
-                  <Activity className="w-4 h-4" /> Continuous Monitoring Alert
+
+            {data.monitoring_alert?.message && (
+              <div
+                className={`border rounded-xl p-4 ${
+                  data.monitoring_alert.status === "ALERT"
+                    ? "bg-red-50 border-red-100"
+                    : data.monitoring_alert.status === "WATCH"
+                      ? "bg-amber-50 border-amber-100"
+                      : "bg-emerald-50 border-emerald-100"
+                }`}
+              >
+                <p
+                  className={`text-xs font-bold mb-1.5 flex items-center gap-1 ${
+                    data.monitoring_alert.status === "ALERT"
+                      ? "text-red-700"
+                      : data.monitoring_alert.status === "WATCH"
+                        ? "text-amber-700"
+                        : "text-emerald-700"
+                  }`}
+                >
+                  <Activity className="w-4 h-4" />
+                  {data.monitoring_alert.alert || "Monitoring Status: Normal"}
                 </p>
-                <p className="text-sm font-semibold text-amber-900">{data.monitoring_alert.alert}</p>
-                <p className="text-xs text-amber-800 mt-1">{data.monitoring_alert.message}</p>
+                <p className="text-xs text-slate-700">
+                  {data.monitoring_alert.message}
+                </p>
               </div>
             )}
           </div>

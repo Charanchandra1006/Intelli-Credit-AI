@@ -15,10 +15,12 @@ import {
   Percent,
   Shield,
 } from "lucide-react";
-import { queryClient } from "@/lib/queryClient";
+import {
+  API_BASE,
+  extractErrorMessage,
+  saveAnalysisResult,
+} from "@/lib/api";
 import { AnalysisProgress } from "@/components/AnalysisProgress";
-
-const API_BASE = "http://localhost:8000";
 
 const fmt = (n: number) =>
   n >= 1e7
@@ -104,13 +106,10 @@ export function CAFUploadForm() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(
-          err?.detail?.error || err?.detail || `HTTP ${res.status}`,
-        );
+        throw new Error(extractErrorMessage(err, res.status));
       }
       const result = await res.json();
-      queryClient.setQueryData(["creditAnalysis", form.companyName], result);
-      localStorage.setItem("current_analysis_company", form.companyName);
+      saveAnalysisResult(form.companyName, result);
       router.push("/analysis");
     } catch (err: any) {
       setError(err?.message || "Analysis failed. Please try again.");
@@ -283,19 +282,10 @@ export function CAFUploadForm() {
                   });
                   if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    throw new Error(
-                      err?.detail?.error || err?.detail || `HTTP ${res.status}`,
-                    );
+                    throw new Error(extractErrorMessage(err, res.status));
                   }
                   const result = await res.json();
-                  queryClient.setQueryData(
-                    ["creditAnalysis", form.companyName],
-                    result,
-                  );
-                  localStorage.setItem(
-                    "current_analysis_company",
-                    form.companyName,
-                  );
+                  saveAnalysisResult(form.companyName, result);
                   router.push("/analysis");
                 } catch (err: any) {
                   setError(

@@ -17,18 +17,21 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 
+import { API_BASE } from "@/lib/api";
+
 const STEP_ICONS = [
-  FileSearch, // 1 - Reading PDF
+  FileSearch, // 1 - Page detection
   Brain, // 2 - Gemini extraction
   CheckCircle2, // 3 - Validation
   TrendingUp, // 4 - Ratios
-  Globe, // 5 - Web research
-  Network, // 6 - Corporate graph
-  ShieldCheck, // 7 - Credit risk
-  AlertCircle, // 8 - Fraud
-  Lightbulb, // 9 - SHAP
-  FileSignature, // 10 - CAM
-  ClipboardCheck, // 11 - Finalising
+  FileText, // 5 - RAG context
+  ClipboardCheck, // 6 - FinBERT sentiment
+  Globe, // 7 - Web research
+  Network, // 8 - Corporate graph
+  ShieldCheck, // 9 - Credit risk
+  AlertCircle, // 10 - Fraud
+  Lightbulb, // 11 - SHAP
+  FileSignature, // 12 - CAM
 ];
 
 interface ProgressState {
@@ -62,7 +65,7 @@ export function AnalysisProgress({ requestId, onComplete }: Props) {
     // Poll /progress every 1.5 seconds
     const poll = async () => {
       try {
-        const res = await fetch(`http://127.0.0.1:8000/progress/${requestId}`);
+        const res = await fetch(`${API_BASE}/progress/${requestId}`);
         if (!res.ok) return;
         const data: ProgressState = await res.json();
         setState(data);
@@ -148,7 +151,7 @@ export function AnalysisProgress({ requestId, onComplete }: Props) {
         </div>
 
         {/* Step dots */}
-        <div className="grid grid-cols-11 gap-1">
+        <div className="grid grid-cols-6 sm:grid-cols-12 gap-1">
           {Array.from({ length: state.total_steps }, (_, i) => {
             const stepNum = i + 1;
             const done = stepNum < state.current_step || isComplete;
@@ -196,11 +199,11 @@ export function AnalysisProgress({ requestId, onComplete }: Props) {
         {!isFailed && !isComplete && (
           <p className="text-xs text-slate-400 text-center">
             Step {state.current_step} of {state.total_steps} —
-            {state.current_step <= 3
+            {state.current_step <= 4
               ? " PDF analysis takes 60–90 seconds for large reports."
-              : state.current_step <= 5
-                ? " Web research and ratio computation in progress."
-                : " Generating credit appraisal memo..."}
+              : state.current_step <= 8
+                ? " Web research and sentiment analysis in progress."
+                : " Generating risk scores and credit appraisal memo..."}
           </p>
         )}
       </div>

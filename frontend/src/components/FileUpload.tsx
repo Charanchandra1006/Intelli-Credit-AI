@@ -3,8 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { UploadCloud, File as FileIcon, AlertCircle } from "lucide-react";
-import { runCreditAnalysis } from "@/lib/api";
-import { queryClient } from "@/lib/queryClient";
+import { runCreditAnalysis, saveAnalysisResult } from "@/lib/api";
 import { AnalysisProgress } from "@/components/AnalysisProgress";
 
 export function FileUpload() {
@@ -53,10 +52,7 @@ export function FileUpload() {
 
     try {
       const result = await runCreditAnalysis(file, companyName, reqId);
-      queryClient.setQueryData(["creditAnalysis", companyName], result);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("current_analysis_company", companyName);
-      }
+      saveAnalysisResult(companyName, result);
       router.push("/analysis");
     } catch (err: any) {
       const msg =

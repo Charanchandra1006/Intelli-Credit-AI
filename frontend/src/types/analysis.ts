@@ -59,7 +59,7 @@ export type Affordability = {
   dscr: number;
   dscr_status: "SAFE" | "MODERATE" | "RISKY" | "REJECT";
   ltv: number;
-  ltv_status: "SAFE" | "MODERATE" | "HIGH RISK";
+  ltv_status: "SAFE" | "MODERATE" | "HIGH RISK" | "UNSECURED";
   debt_after_loan: number;
   debt_to_ebitda: number;
 };
