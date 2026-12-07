@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import logging
+import re
 from typing import Any, Dict, List, Tuple
 
 logger = logging.getLogger(__name__)
@@ -116,11 +117,11 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
         norm = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
         desc = str(norm.get("description") or norm.get("narration") or norm.get("particulars") or norm.get("remarks") or "").lower()
         debit = _to_float(norm.get("debit") or norm.get("withdrawal") or norm.get("dr"))
-        if any(tok in desc for tok in ("bounce", "dishonour", "dishonor", "return", "nsf", "insufficient")):
+        if re.search(r'\b(bounce|bounced|dishonour|dishonor|return|returned|nsf|insufficient)\b', desc):
             bounces += 1
-        if ("cash" in desc or "atm" in desc or "self" in desc) and debit >= 500_000:
+        if re.search(r'\b(cash|atm|self)\b', desc) and debit >= 500_000:
             unusual_withdrawals += 1
-        if any(tok in desc for tok in ("related party", "director", "promoter", "associate", "sister concern")):
+        if re.search(r'\b(related\s+party|director|promoter|associate|sister\s+concern)\b', desc):
             related_party += 1
         if norm.get("from") or norm.get("sender"):
             txs.append({
