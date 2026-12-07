@@ -138,12 +138,14 @@ async def analyze_company(
             request_id=request_id
         )
 
-        if result.get("status") == "failed":
-            logger.error(f"Analysis failed: {result.get('error')}")
+        if result.get("status") in ("error", "failed"):
+            err_msg = result.get("message") or result.get("error") or "Analysis failed"
+            logger.error(f"Analysis failed: {err_msg}")
             raise HTTPException(
                 status_code=422,
                 detail={
-                    "error": result.get("error", "Analysis failed"),
+                    "error": err_msg,
+                    "detail": result.get("detail", ""),
                     "missing_fields": result.get("missing_fields", [])
                 }
             )
@@ -230,12 +232,11 @@ async def analyze_caf(
         from caf_engine.caf_extractor import CAFExtractor
         from risk_models.affordability_engine import AffordabilityEngine
 
-        # ── Phase A: Pre-extract financials for reconciliation ────────────
-        # We do a lightweight text scan to get at least ebitda/revenue for
-        # affordability before running the full pipeline.
-        extractor     = CAFExtractor()
-        caf_result    = extractor.extract(temp_file_path)
-        pre_fin       = caf_result["financials"]
+        # ── Phase A: Extract non-financial CAF metadata (profile, segments, management)
+        # Financial reconciliation & affordability are computed inside the pipeline
+        # immediately after Step 3 using the authoritative 3-bucket Gemini extraction.
+        extractor  = CAFExtractor()
+        caf_result = extractor.extract(temp_file_path, skip_financials=True)
 
         caf_input = {
             "declared_revenue":       declared_revenue,
@@ -246,26 +247,15 @@ async def analyze_caf(
             "collateral_value":       collateral_value,
         }
 
-        # Reconcile declared vs pre-extracted PDF values
-        afford_engine  = AffordabilityEngine()
-        reconciliation = afford_engine.reconcile(caf_input, pre_fin)
-        affordability  = afford_engine.compute_affordability(caf_input, pre_fin)
-        logger.info(
-            f"[CAF] Pre-pipeline reconciliation: fraud_level={reconciliation['fraud_level']}  "
-            f"dscr={affordability['dscr']:.2f}  ltv={affordability['ltv']:.2f}"
-        )
-
         # ── Phase B: Full 12-step pipeline with CAF signals ───────────────
         pipeline_result = run_credit_analysis(
             document_path=temp_file_path,
             company_name=company_name.strip(),
             request_id=request_id,
             caf_data=caf_input,
-            reconciliation=reconciliation,
-            affordability=affordability,
         )
 
-        if pipeline_result.get("status") == "error":
+        if pipeline_result.get("status") in ("error", "failed"):
             raise HTTPException(
                 status_code=422,
                 detail={
@@ -275,35 +265,17 @@ async def analyze_caf(
                 }
             )
 
-        # ── Phase C: Refine reconciliation + affordability using pipeline's
-        #            authoritative financial_data (Gemini extraction) ──────
+        # ── Phase C: Use authoritative reconciliation, affordability & decision ──
+        afford_engine = AffordabilityEngine()
         pdf_financials = dict(pipeline_result.get("financial_data", {}))
-        if not pdf_financials.get("ebitda"):
-            pdf_financials["ebitda"] = pre_fin.get("ebitda", 0)
-        if not pdf_financials.get("net_worth"):
-            pdf_financials["net_worth"] = pre_fin.get("net_worth", 0)
-
-        reconciliation_final = afford_engine.reconcile(caf_input, pdf_financials)
-        affordability_final  = afford_engine.compute_affordability(caf_input, pdf_financials)
-
-        # Final decision uses both pipeline score/fraud AND CAF metrics
-        decision = afford_engine.final_decision(
+        reconciliation_final = pipeline_result.get("reconciliation") or afford_engine.reconcile(caf_input, pdf_financials)
+        affordability_final  = pipeline_result.get("affordability")  or afford_engine.compute_affordability(caf_input, pdf_financials)
+        decision = pipeline_result.get("decision") or afford_engine.final_decision(
             reconciliation=reconciliation_final,
             affordability=affordability_final,
             existing_risk_score=pipeline_result.get("risk_score", 50),
             existing_fraud_risk=pipeline_result.get("fraud_risk", "low"),
         )
-
-        # Prefer pipeline's richer final_credit_decision if available
-        pipeline_decision = pipeline_result.get("final_credit_decision", "")
-        if pipeline_decision and pipeline_decision != decision["credit_decision"]:
-            # Pipeline has richer signals — use its decision code but keep CAF rationale
-            if pipeline_decision == "REJECT" and decision["credit_decision"] != "REJECT":
-                decision["credit_decision"] = "REJECT"
-                decision["decision_rationale"] = (
-                    pipeline_result.get("loan_recommendation", "") +
-                    " | " + decision.get("decision_rationale", "")
-                )
 
         prog.complete(request_id)
 
@@ -316,7 +288,7 @@ async def analyze_caf(
             "segments":         caf_result["segments"],
             "management":       caf_result["management"],
             "caf_risk_flags":   caf_result["risk_flags"],
-            # Reconciliation + affordability (refined with pipeline data)
+            # Reconciliation + affordability + unified decision
             "reconciliation":   reconciliation_final,
             "affordability":    affordability_final,
             "decision":         decision,

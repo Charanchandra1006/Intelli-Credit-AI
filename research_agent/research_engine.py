@@ -9,10 +9,10 @@ from ai_models.nlp_models.finbert_analysis import FinBERTAnalyzer
 logger = logging.getLogger(__name__)
 
 class ResearchEngine:
-    def __init__(self):
+    def __init__(self, finbert_analyzer=None):
         logger.info("Initializing Deep Internet Intelligence Engine...")
         self.deberta_classifier = DeBERTaClassifier()
-        self.finbert_analyzer = FinBERTAnalyzer()
+        self.finbert_analyzer = finbert_analyzer or FinBERTAnalyzer()
         self.tavily_api_key = os.getenv("TAVILY_API_KEY")
         self.tavily_client = None
         if self.tavily_api_key:

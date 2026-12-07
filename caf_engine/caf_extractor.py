@@ -52,20 +52,32 @@ class CAFExtractor:
                 logger.error(f"Gemini client init failed: {e}")
 
     # ------------------------------------------------------------------
-    def extract(self, file_path: str) -> Dict[str, Any]:
-        """Main entry point — returns full CAF JSON."""
+    def extract(self, file_path: str, financial_data: Dict[str, Any] = None, skip_financials: bool = False) -> Dict[str, Any]:
+        """Main entry point — returns full CAF JSON.
+        When skip_financials=True (or financial_data is supplied), avoids burning an extra
+        Gemini call on cover pages (text[:20000]).
+        """
         if not fitz or not os.path.exists(file_path):
             return self._empty_caf("File not found or PyMuPDF unavailable")
 
         logger.info(f"[CAF] Extracting from: {file_path}")
         all_text, page_texts = self._read_pdf(file_path)
 
-        financials = self._extract_financials_from_text(all_text)
+        if financial_data is not None:
+            fin = dict(financial_data)
+            if "net_worth" not in fin:
+                fin["net_worth"] = fin.get("equity", 0)
+            financials = fin
+        elif skip_financials:
+            financials = self._zero_financials()
+        else:
+            financials = self._extract_financials_from_text(all_text)
+
         segments   = self._detect_segments(all_text)
         management = self._detect_management(all_text, page_texts)
         profile    = self._extract_profile(all_text, financials)
         ratios     = self._compute_ratios(financials)
-        risk_flags = self._detect_risk_flags(financials, ratios)
+        risk_flags = [] if skip_financials else self._detect_risk_flags(financials, ratios)
 
         caf = {
             "company_profile": profile,
@@ -143,25 +155,17 @@ Document:
 
     # ------------------------------------------------------------------
     def _detect_management(self, full_text: str, page_texts: List[str]) -> List[Dict[str, str]]:
-        """Find names near board/management section headings."""
+        """Find names near board/management section headings (max 2 Gemini calls)."""
         management = []
-        for i, page_text in enumerate(page_texts):
+        calls = 0
+        for page_text in page_texts:
             lower = page_text.lower()
             if any(kw in lower for kw in MGMT_SECTION_KEYWORDS):
-                # Use Gemini to extract names from this page
                 names = self._extract_names_from_page(page_text)
+                calls += 1
                 management.extend(names)
-                if len(management) >= 10:
+                if len(management) >= 10 or calls >= 2:
                     break
-
-        if not management:
-            # Fallback: regex for names (Title Case sequences of 2-3 words)
-            matches = re.findall(r'\b([A-Z][a-z]+ (?:[A-Z][a-z]+ )?[A-Z][a-z]+)\b', full_text)
-            seen = set()
-            for m in matches[:20]:
-                if m not in seen:
-                    management.append({"name": m, "designation": "Director"})
-                    seen.add(m)
 
         return management[:10]
 

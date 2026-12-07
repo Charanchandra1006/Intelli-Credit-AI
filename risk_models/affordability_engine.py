@@ -114,11 +114,14 @@ class AffordabilityEngine:
         Computes EMI, annual debt service, DSCR, LTV, and D/EBITDA.
         """
         loan_amount    = float(caf_data.get("requested_loan_amount") or 0)
-        tenure_months  = float(caf_data.get("tenure_months") or 60)
+        tenure_months  = max(float(caf_data.get("tenure_months") or 60), 1)
         annual_rate    = float(caf_data.get("interest_rate_percent") or 10)
-        collateral     = float(caf_data.get("collateral_value") or 1)
+        collateral     = float(caf_data.get("collateral_value") or 0)
 
         ebitda         = float(pdf_financials.get("ebitda") or 0)
+        net_profit     = float(pdf_financials.get("net_profit") or 0)
+        if ebitda <= 0 and net_profit > 0:
+            ebitda = net_profit * 1.3  # consistent proxy when EBITDA is not separately itemized
         existing_debt  = float(pdf_financials.get("total_debt") or 0)
 
         # EMI
@@ -148,13 +151,17 @@ class AffordabilityEngine:
             dscr_status = "REJECT"
 
         # LTV
-        ltv = (loan_amount / collateral) if collateral > 0 else 0
-        if ltv < 0.60:
-            ltv_status = "SAFE"
-        elif ltv < 0.80:
-            ltv_status = "MODERATE"
+        if collateral > 0:
+            ltv = loan_amount / collateral
+            if ltv < 0.60:
+                ltv_status = "SAFE"
+            elif ltv <= 0.80:
+                ltv_status = "MODERATE"
+            else:
+                ltv_status = "HIGH RISK"
         else:
-            ltv_status = "HIGH RISK"
+            ltv = 0.0
+            ltv_status = "UNSECURED"
 
         # Leverage simulation
         debt_after_loan = existing_debt + loan_amount
@@ -198,6 +205,8 @@ class AffordabilityEngine:
         conditional_reasons = []
 
         # Hard rejects
+        if existing_risk_score > 70:
+            reject_reasons.append(f"Risk score {existing_risk_score}/100 exceeds lending threshold")
         if dscr_status == "REJECT":
             reject_reasons.append(f"DSCR={affordability.get('dscr', 0):.2f} < 1.0 (loan unserviceable)")
         if fraud_level == "HIGH":
@@ -206,18 +215,24 @@ class AffordabilityEngine:
             reject_reasons.append("Fraud risk flags detected in pipeline")
         if ltv_status == "HIGH RISK" and dscr_status in ("RISKY", "REJECT"):
             reject_reasons.append(f"LTV={affordability.get('ltv', 0):.0%} and low DSCR — double risk")
-        if d_ebitda > 6:
-            reject_reasons.append(f"Post-loan Debt/EBITDA={d_ebitda:.1f}x (>6x threshold)")
+        if d_ebitda > 7:
+            reject_reasons.append(f"Post-loan Debt/EBITDA={d_ebitda:.1f}x (>7x threshold)")
 
         # Conditional
         if not reject_reasons:
             if dscr_status in ("MODERATE", "RISKY"):
                 conditional_reasons.append(f"DSCR={affordability.get('dscr', 0):.2f} — moderate serviceability")
+            if fraud_risk == "MEDIUM":
+                conditional_reasons.append("Medium fraud signal — additional documentation required")
             if fraud_level == "MEDIUM":
                 conditional_reasons.append("Minor revenue variance between CAF and Annual Report")
             if ltv_status == "MODERATE":
                 conditional_reasons.append(f"LTV={affordability.get('ltv', 0):.0%} — additional collateral recommended")
-            if existing_risk_score >= 60:
+            elif ltv_status == "HIGH RISK":
+                conditional_reasons.append(f"LTV={affordability.get('ltv', 0):.0%} (>80%) — additional collateral required")
+            elif ltv_status == "UNSECURED":
+                conditional_reasons.append("No collateral provided — unsecured facility or collateral valuation required")
+            if existing_risk_score >= 50:
                 conditional_reasons.append(f"Risk score {existing_risk_score}/100 — elevated risk profile")
             if d_ebitda > 4:
                 conditional_reasons.append(f"Post-loan Debt/EBITDA={d_ebitda:.1f}x — monitor leverage")
