@@ -31,17 +31,58 @@ def _fmt_crore(value) -> str:
 
 
 def _fmt_pct(value) -> str:
+    if value is None:
+        return "N/A"
     try:
-        return f"{float(value or 0) * 100:.2f}%"
+        return f"{float(value) * 100:.2f}%"
     except Exception:
         return "N/A"
 
 
 def _fmt_ratio(value) -> str:
+    if value is None:
+        return "N/A"
     try:
-        return f"{float(value or 0):.2f}x"
+        return f"{float(value):.2f}x"
     except Exception:
         return "N/A"
+
+
+def _interpret_de(val) -> str:
+    if val is None:
+        return "Unavailable"
+    v = float(val)
+    if v == 0:
+        return "Debt-free"
+    if v <= 1.0:
+        return "Conservative leverage"
+    if v <= 2.5:
+        return "Moderate leverage"
+    return "Elevated leverage"
+
+
+def _interpret_margin(val) -> str:
+    if val is None:
+        return "Unavailable"
+    v = float(val)
+    if v < 0:
+        return "Operating loss"
+    if v < 0.05:
+        return "Thin margin"
+    if v <= 0.15:
+        return "Healthy margin"
+    return "Strong profitability"
+
+
+def _interpret_ic(val) -> str:
+    if val is None:
+        return "Interest expense not reported"
+    v = float(val)
+    if v < 1.5:
+        return "Tight debt servicing"
+    if v < 3.0:
+        return "Adequate coverage"
+    return "Strong debt servicing"
 
 
 def _build_local_cam(company: str, fd: dict, ratios: dict,
@@ -76,7 +117,8 @@ Report Type: Corporate Credit Appraisal
 2. FINANCIAL PERFORMANCE
 ========================================
 
-Metric                  | FY 2024-25
+Metric                  | Extracted Period
+------------------------|-------------------
 ------------------------|-------------------
 Revenue                 | {_fmt_crore(fd.get('revenue'))}
 Net Profit              | {_fmt_crore(fd.get('net_profit'))}
@@ -90,10 +132,10 @@ Operating Cash Flow     | {_fmt_crore(fd.get('operating_cash_flow'))}
 
 Ratio                   | Value                  | Interpretation
 ------------------------|------------------------|------------------------------
-Debt to Equity          | {_fmt_ratio(ratios.get('debt_to_equity'))}                | Conservative leverage
-Profit Margin           | {_fmt_pct(ratios.get('profit_margin'))}               | Profitability assessment
+Debt to Equity          | {_fmt_ratio(ratios.get('debt_to_equity'))}                | {_interpret_de(ratios.get('debt_to_equity'))}
+Profit Margin           | {_fmt_pct(ratios.get('profit_margin'))}               | {_interpret_margin(ratios.get('profit_margin'))}
 Return on Equity        | {_fmt_pct(ratios.get('roe'))}               | Capital efficiency
-Interest Coverage       | {_fmt_ratio(ratios.get('interest_coverage'))}                | Debt servicing capacity
+Interest Coverage       | {_fmt_ratio(ratios.get('interest_coverage'))}                | {_interpret_ic(ratios.get('interest_coverage'))}
 Cash Flow Coverage      | {_fmt_ratio(ratios.get('cash_flow_coverage'))}                | Operating cash sustainability
 
 ========================================
@@ -132,8 +174,12 @@ class CAMBuilder:
         if self.api_key:
             try:
                 from google import genai
-                self.client = genai.Client(api_key=self.api_key)
-                logger.info("Gemini client ready for CAM generation.")
+                from google.genai import types
+                self.client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=types.HttpOptions(timeout=60_000),
+                )
+                logger.info("Gemini client ready for CAM generation (60s HTTP timeout).")
             except Exception as e:
                 logger.warning(f"Gemini client init failed: {e}. Will use local CAM fallback.")
         else:
@@ -227,9 +273,11 @@ Write the CAM with these 9 sections in UPPERCASE PLAIN TEXT headings:
             for model_name in GEMINI_MODELS:
                 try:
                     logger.info(f"CAM generation using model: {model_name}")
+                    from google.genai import types
                     response = self.client.models.generate_content(
                         model=model_name,
-                        contents=prompt
+                        contents=prompt,
+                        config=types.GenerateContentConfig(temperature=0.2),
                     )
                     cam_text = response.text.strip()
                     logger.info(f"CAM generated successfully via {model_name}.")
