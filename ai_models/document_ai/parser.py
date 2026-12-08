@@ -27,6 +27,7 @@ except ImportError:
     pdfplumber = None
 
 from google import genai
+from google.genai import types
 
 logger = logging.getLogger(__name__)
 
@@ -72,8 +73,11 @@ class DocumentParser:
         self.client = None
         if self.api_key:
             try:
-                self.client = genai.Client(api_key=self.api_key)
-                logger.info("Gemini client initialized.")
+                self.client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=types.HttpOptions(timeout=60_000),
+                )
+                logger.info("Gemini client initialized (60s HTTP timeout).")
             except Exception as e:
                 logger.error(f"Gemini client init failed: {e}")
         else:
@@ -409,9 +413,16 @@ CRITICAL RULES:
    - "total_debt": SUM of Long-Term Borrowings + Short-Term Borrowings + Debt Securities + Lease Liabilities + Current Maturities of LT Debt. If ALL borrowing lines show Nil/0/-, output 0.
    - "equity": Total Equity or Shareholders Equity or Total Net Worth
    - "operating_cash_flow": Net Cash from Operating Activities (from Cash Flow Statement)
-5. EXTENDED FIELDS (extract if present in P&L, otherwise output 0):
-   - "ebitda": EBITDA or Operating Profit before Depreciation & Finance Costs (or PBT + Finance Costs + Depreciation)
+5. EXTENDED FIELDS (extract if present in P&L / Balance Sheet, otherwise output 0):
+   - "pbt": Profit Before Tax
+   - "depreciation": Depreciation and Amortization Expense
    - "interest_expense": Finance Costs / Interest Expense
+   - "ebitda": EBITDA or Operating Profit before Depreciation & Finance Costs (or PBT + Finance Costs + Depreciation)
+   - "total_assets": Total Assets
+   - "total_liabilities": Total Liabilities (non-current + current liabilities, EXCLUDING equity)
+   - "current_assets": Total Current Assets (if classified BS; else 0)
+   - "current_liabilities": Total Current Liabilities (if classified BS; else 0)
+   - "inventory": Inventories (if disclosed; else 0)
 6. MULTI-YEAR: If the document has prior year columns, ALSO extract:
    - "revenue_prior_year": prior year Revenue from Operations (for growth calculation)
    - "net_profit_prior_year": prior year PAT
@@ -425,8 +436,15 @@ Required JSON:
   "total_debt": <number>,
   "equity": <number>,
   "operating_cash_flow": <number>,
-  "ebitda": <number>,
+  "pbt": <number>,
+  "depreciation": <number>,
   "interest_expense": <number>,
+  "ebitda": <number>,
+  "total_assets": <number>,
+  "total_liabilities": <number>,
+  "current_assets": <number>,
+  "current_liabilities": <number>,
+  "inventory": <number>,
   "revenue_prior_year": <number or omit>,
   "net_profit_prior_year": <number or omit>
 }}
@@ -444,6 +462,7 @@ Document text:
         ]
 
         last_error = None
+        sanity_feedback = ""
 
         for model_name in GEMINI_MODELS:
             logger.info(f"[Parser] Trying model: {model_name}")
@@ -452,11 +471,16 @@ Document text:
             for attempt in range(2):   # 2 attempts per model, then move to next
                 try:
                     if attempt > 0:
-                        time.sleep(5)
+                        time.sleep(2)
 
+                    effective_prompt = prompt if not sanity_feedback else f"{prompt}\n\nCORRECTION NOTE: {sanity_feedback}"
                     response = self.client.models.generate_content(
                         model=model_name,
-                        contents=prompt
+                        contents=effective_prompt,
+                        config=types.GenerateContentConfig(
+                            temperature=0.0,
+                            response_mime_type="application/json",
+                        ),
                     )
                     raw = response.text.strip()
                     logger.info(f"Gemini [{model_name}] raw response: {raw[:300]}")
@@ -469,6 +493,20 @@ Document text:
                         clean = json_match.group(0)
 
                     extracted = json.loads(clean)
+
+                    # Derive EBITDA deterministically from PBT + Interest + Depreciation if omitted
+                    if float(extracted.get("ebitda") or 0) == 0:
+                        pbt = float(extracted.get("pbt") or 0)
+                        dep = float(extracted.get("depreciation") or 0)
+                        intr = float(extracted.get("interest_expense") or 0)
+                        if pbt != 0 or dep != 0:
+                            extracted["ebitda"] = pbt + intr + dep
+
+                    sanity_issue = self._check_extraction_sanity(extracted)
+                    if sanity_issue and attempt == 0:
+                        logger.warning(f"[{model_name}] Sanity check failed ({sanity_issue}); retrying once...")
+                        sanity_feedback = sanity_issue
+                        continue
 
                     # Override total_debt with pdfplumber ONLY when Gemini returned 0
                     gemini_debt = float(extracted.get("total_debt") or 0)
@@ -495,9 +533,12 @@ Document text:
                     err_str = str(e)
                     last_error = err_str
 
+                    if any(code in err_str for code in ("401", "403", "404")):
+                        logger.error(f"[{model_name}] non-retryable error: {err_str[:200]}")
+                        break
+
                     # 429 = quota exhausted for THIS model — skip to next model immediately
                     if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                        # Parse retry-delay from error if present, cap at 5s (we're switching models anyway)
                         delay_match = re.search(r"retryDelay.*?'(\d+)s'", err_str)
                         retry_secs = min(int(delay_match.group(1)) if delay_match else 5, 5)
                         logger.warning(
@@ -513,6 +554,29 @@ Document text:
         raise FinancialExtractionError(
             f"All Gemini models exhausted. Last error: {last_error}"
         )
+
+    @staticmethod
+    def _check_extraction_sanity(data: Dict[str, Any]) -> str:
+        """Check accounting balance and EBITDA plausibility; return issue string or empty."""
+        rev = float(data.get("revenue") or 0)
+        ebitda = float(data.get("ebitda") or 0)
+        assets = float(data.get("total_assets") or 0)
+        liab = float(data.get("total_liabilities") or 0)
+        equity = float(data.get("equity") or 0)
+
+        if rev > 0 and abs(ebitda) > rev * 1.5:
+            return (
+                f"EBITDA ({ebitda:,.0f}) exceeds 1.5x Revenue ({rev:,.0f}); "
+                "re-check units and current-year column."
+            )
+        if assets > 0 and liab > 0 and equity != 0:
+            rhs = liab + equity
+            if abs(assets - rhs) / assets > 0.25:
+                return (
+                    f"Balance sheet check failed: total_assets ({assets:,.0f}) != "
+                    f"total_liabilities + equity ({rhs:,.0f}). Verify units and columns."
+                )
+        return ""
 
 
     # ------------------------------------------------------------------
@@ -539,7 +603,9 @@ Document text:
             data["revenue"] = revenue * 100_000
             for field in [
                 "net_profit", "total_debt", "equity", "operating_cash_flow",
-                "ebitda", "interest_expense", "revenue_prior_year", "net_profit_prior_year",
+                "pbt", "depreciation", "ebitda", "interest_expense",
+                "total_assets", "total_liabilities", "current_assets", "current_liabilities",
+                "inventory", "revenue_prior_year", "net_profit_prior_year",
             ]:
                 v = data.get(field)
                 if isinstance(v, (int, float)) and v != 0:

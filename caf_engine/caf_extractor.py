@@ -23,6 +23,7 @@ except ImportError:
     fitz = None
 
 from google import genai
+from google.genai import types
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,10 @@ class CAFExtractor:
         self.client = None
         if self.api_key:
             try:
-                self.client = genai.Client(api_key=self.api_key)
+                self.client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=types.HttpOptions(timeout=45_000),
+                )
             except Exception as e:
                 logger.error(f"Gemini client init failed: {e}")
 
@@ -75,7 +79,7 @@ class CAFExtractor:
 
         segments   = self._detect_segments(all_text)
         management = self._detect_management(all_text, page_texts)
-        profile    = self._extract_profile(all_text, financials)
+        profile    = self._extract_profile(all_text, page_texts)
         ratios     = self._compute_ratios(financials)
         risk_flags = [] if skip_financials else self._detect_risk_flags(financials, ratios)
 
@@ -128,7 +132,14 @@ Document:
 """
         for model_name in GEMINI_MODELS:
             try:
-                response = self.client.models.generate_content(model=model_name, contents=prompt)
+                response = self.client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.0,
+                        response_mime_type="application/json",
+                    ),
+                )
                 raw = response.text.strip()
                 clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
                 match = re.search(r'\{[\s\S]*\}', clean)
@@ -181,7 +192,14 @@ Text:
 """
         for model_name in GEMINI_MODELS:
             try:
-                response = self.client.models.generate_content(model=model_name, contents=prompt)
+                response = self.client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.0,
+                        response_mime_type="application/json",
+                    ),
+                )
                 raw = response.text.strip()
                 clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
                 match = re.search(r'\[[\s\S]*\]', clean)
@@ -195,8 +213,8 @@ Text:
         return []
 
     # ------------------------------------------------------------------
-    def _extract_profile(self, text: str, financials: Dict) -> Dict[str, Any]:
-        """Extract company name, industry, HQ, year of incorporation."""
+    def _extract_profile(self, text: str, page_texts_or_fin: Any) -> Dict[str, Any]:
+        """Extract company name, industry, HQ, year of incorporation from corporate info pages."""
         profile = {
             "company_name": "Unknown",
             "industry": "Unknown",
@@ -205,6 +223,16 @@ Text:
         }
         if not self.client:
             return profile
+
+        corp_snippets = [text[:4000]]
+        if isinstance(page_texts_or_fin, list):
+            for pt in page_texts_or_fin:
+                lo = pt.lower()
+                if any(k in lo for k in ("corporate information", "registered office", "cin:", "incorporated in", "about us")):
+                    corp_snippets.append(pt[:3000])
+                    if len(corp_snippets) >= 4:
+                        break
+        snippet_text = "\n---\n".join(corp_snippets)[:12000]
 
         prompt = f"""From this corporate annual report extract:
 Return ONLY raw JSON, no markdown.
@@ -215,12 +243,19 @@ Return ONLY raw JSON, no markdown.
   "year_of_incorporation": <year as number or null>
 }}
 
-Document (first 5000 chars):
-{text[:5000]}
+Document excerpts:
+{snippet_text}
 """
         for model_name in GEMINI_MODELS:
             try:
-                response = self.client.models.generate_content(model=model_name, contents=prompt)
+                response = self.client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.0,
+                        response_mime_type="application/json",
+                    ),
+                )
                 raw = response.text.strip()
                 clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
                 match = re.search(r'\{[\s\S]*\}', clean)
