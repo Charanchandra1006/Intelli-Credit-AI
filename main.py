@@ -25,13 +25,23 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Security, De
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.api_key import APIKeyHeader
+from pydantic import BaseModel
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from api_interface import run_credit_analysis
+from db.database import init_db, IS_SQLITE
+from db.repository import (
+    persist_analysis_run,
+    list_applications,
+    get_application_detail,
+    override_application_decision,
+)
 import utils.progress as prog
 from utils.logger import get_logger
+
+init_db()
 
 logger = get_logger(__name__)
 
@@ -83,7 +93,12 @@ async def root():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "3.0.0", "auth_enabled": AUTH_ENABLED}
+    return {
+        "status": "ok",
+        "version": "3.0.0",
+        "auth_enabled": AUTH_ENABLED,
+        "database": "sqlite" if IS_SQLITE else "postgresql",
+    }
 
 
 @app.get("/progress/{request_id}")
@@ -195,6 +210,19 @@ async def analyze_company(
             )
 
         result["request_id"] = request_id
+        try:
+            ids = await run_in_threadpool(
+                persist_analysis_run,
+                request_id=request_id,
+                company_name=company_name.strip(),
+                mode="pdf_only",
+                pdf_path=temp_file_path,
+                pdf_filename=file.filename or "upload.pdf",
+                result=result,
+            )
+            result.update(ids)
+        except Exception as db_err:
+            logger.error(f"DB persistence warning (/analyze-company): {db_err}", exc_info=True)
         return result
 
     except HTTPException:
@@ -300,6 +328,7 @@ async def analyze_caf(
         gst_data = None
         bank_data = None
         transactions = []
+        extra_docs = []
         if gst_file and gst_file.filename:
             try:
                 gst_raw = await gst_file.read()
@@ -309,6 +338,7 @@ async def analyze_caf(
                 if parsed_gst:
                     gst_data = parsed_gst
                 transactions.extend(gst_txs)
+                extra_docs.append({"type": "gst_return", "filename": gst_file.filename, "bytes": gst_raw})
             except HTTPException:
                 raise
             except Exception as parse_err:
@@ -323,6 +353,7 @@ async def analyze_caf(
                 if parsed_bank:
                     bank_data = parsed_bank
                 transactions.extend(bank_txs)
+                extra_docs.append({"type": "bank_statement", "filename": bank_file.filename, "bytes": bank_raw})
             except HTTPException:
                 raise
             except Exception as parse_err:
@@ -369,7 +400,7 @@ async def analyze_caf(
         if not profile.get("company_name") or profile["company_name"] == "Unknown":
             profile["company_name"] = company_name.strip()
 
-        return {
+        final_response = {
             **pipeline_result,
             "request_id":       request_id,
             # CAF enrichments
@@ -383,6 +414,22 @@ async def analyze_caf(
             "affordability":    affordability_final,
             "decision":         decision,
         }
+        try:
+            ids = await run_in_threadpool(
+                persist_analysis_run,
+                request_id=request_id,
+                company_name=company_name.strip(),
+                mode="caf",
+                pdf_path=temp_file_path,
+                pdf_filename=file.filename or "upload.pdf",
+                result=final_response,
+                caf_data=caf_input,
+                extra_docs=extra_docs,
+            )
+            final_response.update(ids)
+        except Exception as db_err:
+            logger.error(f"DB persistence warning (/analyze-caf): {db_err}", exc_info=True)
+        return final_response
 
     except HTTPException:
         raise
@@ -392,6 +439,54 @@ async def analyze_caf(
         raise HTTPException(status_code=500, detail={"message": str(e)})
     finally:
         _safe_delete(temp_file_path)
+
+
+class OverrideRequest(BaseModel):
+    reviewer: str
+    override_decision: str
+    override_reason: str
+
+
+@app.get("/applications")
+async def get_applications(limit: int = 50, _: None = Depends(verify_api_key)):
+    """List persisted credit applications and decisions."""
+    apps = await run_in_threadpool(list_applications, limit=min(max(limit, 1), 200))
+    return {"applications": apps}
+
+
+@app.get("/applications/{application_id}")
+async def get_application(application_id: int, _: None = Depends(verify_api_key)):
+    """Retrieve a persisted credit application with financials, findings, sources, and decision."""
+    detail = await run_in_threadpool(get_application_detail, application_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Application not found.")
+    return detail
+
+
+@app.post("/applications/{application_id}/override")
+async def override_decision(
+    application_id: int,
+    payload: OverrideRequest,
+    _: None = Depends(verify_api_key),
+):
+    """Record a human credit officer review/override on a persisted decision."""
+    allowed = {"APPROVE", "CONDITIONAL APPROVAL", "CONDITIONAL_APPROVAL", "REJECT"}
+    norm_dec = payload.override_decision.strip().upper()
+    if norm_dec not in allowed:
+        raise HTTPException(status_code=400, detail=f"override_decision must be one of {sorted(allowed)}")
+    if not payload.reviewer.strip() or not payload.override_reason.strip():
+        raise HTTPException(status_code=400, detail="reviewer and override_reason are required.")
+
+    updated = await run_in_threadpool(
+        override_application_decision,
+        application_id=application_id,
+        reviewer=payload.reviewer,
+        override_decision=norm_dec,
+        override_reason=payload.override_reason,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Application or decision not found.")
+    return updated
 
 
 if __name__ == "__main__":
