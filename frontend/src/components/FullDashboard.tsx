@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { CreditAnalysisResult, ReconciliationItem } from "@/types/analysis";
+import { submitDecisionOverride } from "@/lib/api";
 import { CAMViewer } from "@/components/CAMViewer";
 import {
   BarChart,
@@ -143,7 +145,49 @@ function MetricCard({
 }
 
 // ── Main Dashboard ───────────────────────────────────────────────────────
-export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
+export function FullDashboard({
+  data,
+  onDecisionOverridden,
+}: {
+  data: CreditAnalysisResult;
+  onDecisionOverridden?: () => void;
+}) {
+  const [reviewer, setReviewer] = useState(data.human_review?.reviewer || "");
+  const [overrideChoice, setOverrideChoice] = useState(
+    data.human_review?.override_decision || "CONDITIONAL APPROVAL",
+  );
+  const [overrideReason, setOverrideReason] = useState(
+    data.human_review?.override_reason || "",
+  );
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [localReview, setLocalReview] = useState(data.human_review);
+
+  const handleOverrideSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!data.application_id || !reviewer.trim() || !overrideReason.trim()) return;
+    setReviewSaving(true);
+    setReviewMsg(null);
+    try {
+      const updated = await submitDecisionOverride(data.application_id, {
+        reviewer: reviewer.trim(),
+        override_decision: overrideChoice,
+        override_reason: overrideReason.trim(),
+      });
+      setLocalReview({
+        reviewer: updated.reviewer,
+        override_decision: updated.override_decision,
+        override_reason: updated.override_reason,
+        reviewed_at: updated.reviewed_at,
+      });
+      setReviewMsg(`Saved officer decision: ${updated.override_decision}`);
+      onDecisionOverridden?.();
+    } catch (err: any) {
+      setReviewMsg(err?.message || "Failed to save officer decision.");
+    } finally {
+      setReviewSaving(false);
+    }
+  };
   const fd = data.financial_data ?? {};
   const ratios = data.financial_ratios ?? {};
   const sent = data.financial_sentiment ?? {
@@ -617,6 +661,79 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
         </SectionCard>
       )}
 
+      {/* ── Human-in-the-Loop Credit Officer Review & Override ──────────────── */}
+      {data.application_id && (
+        <SectionCard
+          title="Credit Officer Review & Decision Override"
+          icon={<BadgeCheck className="w-4 h-4" />}
+        >
+          {localReview?.override_decision && (
+            <div className="mb-4 bg-indigo-50 border border-indigo-200 rounded-xl p-4 text-xs text-indigo-900">
+              <p className="font-bold">
+                Recorded Officer Decision: {localReview.override_decision}
+              </p>
+              <p className="mt-1">
+                Reviewer: {localReview.reviewer} · Rationale: {localReview.override_reason}
+              </p>
+            </div>
+          )}
+          <form onSubmit={handleOverrideSubmit} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Credit Officer Name
+              </label>
+              <input
+                type="text"
+                required
+                value={reviewer}
+                onChange={(e) => setReviewer(e.target.value)}
+                placeholder="e.g. A. Sharma"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Final Officer Decision
+              </label>
+              <select
+                value={overrideChoice}
+                onChange={(e) => setOverrideChoice(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800 bg-white"
+              >
+                <option value="APPROVE">APPROVE</option>
+                <option value="CONDITIONAL APPROVAL">CONDITIONAL APPROVAL</option>
+                <option value="REJECT">REJECT</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Override Rationale
+              </label>
+              <input
+                type="text"
+                required
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="Reason for approval / condition / rejection"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800"
+              />
+            </div>
+            <div className="sm:col-span-3 flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-slate-500">
+                {reviewMsg || "AI output is advisory; credit officer sign-off is persisted to NeonDB."}
+              </span>
+              <button
+                type="submit"
+                disabled={reviewSaving}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {reviewSaving ? "Saving..." : "Record Officer Decision"}
+              </button>
+            </div>
+          </form>
+        </SectionCard>
+      )}
+
       {/* ── S6: Legal & Sentiment Intelligence ───────────────────────────────── */}
       <SectionCard
         title="Legal & Sentiment Intelligence"
@@ -834,6 +951,20 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                   label="Cash Flow Risk Score"
                   value={String(data.bank_statement_analysis.cash_flow_risk_score)}
                   color={data.bank_statement_analysis.cash_flow_risk_score > 60 ? "red" : "amber"}
+                />
+              )}
+              {data.bank_statement_analysis?.available &&
+                data.bank_statement_analysis?.repayment_discipline && (
+                <MetricCard
+                  label="Repayment Discipline"
+                  value={String(data.bank_statement_analysis.repayment_discipline)}
+                  color={
+                    data.bank_statement_analysis.repayment_discipline === "STRESSED"
+                      ? "red"
+                      : data.bank_statement_analysis.repayment_discipline === "IRREGULAR"
+                        ? "amber"
+                        : "emerald"
+                  }
                 />
               )}
             </div>

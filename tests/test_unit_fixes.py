@@ -557,6 +557,38 @@ def test_phase4_triangulation_circular_paths_and_fraud_rules():
     assert "REVENUE_QUALITY_SPIKE" in joined
 
 
+def test_phase5_repayment_behaviour_and_review_flow():
+    from utils.structured_inputs import parse_bank_bytes
+    from structured_data.bank_statement_analyzer import BankStatementAnalyzer
+
+    clean_csv = (
+        b"date,description,debit,credit\n"
+        b"2026-01-01,Customer receipts,0,1200000\n"
+        b"2026-01-05,Term Loan EMI Paid,150000,0\n"
+        b"2026-02-05,NACH Loan Repayment,150000,0\n"
+    )
+    clean_sum, _ = parse_bank_bytes(clean_csv, "clean.csv")
+    clean_res = BankStatementAnalyzer().analyze(clean_sum)
+    assert clean_res["emi_payments"] == 2
+    assert clean_res["emi_bounces"] == 0
+    assert clean_res["emi_outflow_total"] == pytest.approx(300_000)
+    assert clean_res["net_cash_flow_ratio"] == pytest.approx(4.0)
+    assert clean_res["repayment_discipline"] == "REGULAR"
+
+    stressed_csv = (
+        b"date,description,debit,credit\n"
+        b"2026-01-01,Sales deposit,0,400000\n"
+        b"2026-01-05,NACH EMI Return Insufficient Funds,0,0\n"
+        b"2026-01-08,Cheque bounce NSF,50000,0\n"
+    )
+    stressed_sum, _ = parse_bank_bytes(stressed_csv, "stressed.csv")
+    stressed_res = BankStatementAnalyzer().analyze(stressed_sum)
+    assert stressed_res["emi_bounces"] == 1
+    assert stressed_res["cheque_bounces"] == 2
+    assert stressed_res["repayment_discipline"] == "STRESSED"
+
+
+
 
 
 
