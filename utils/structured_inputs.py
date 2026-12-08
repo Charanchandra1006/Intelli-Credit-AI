@@ -90,11 +90,13 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
         data = json.loads(text)
         if isinstance(data, dict):
             txs = data.get("transactions") if isinstance(data.get("transactions"), list) else []
-            if any(k in data for k in ("cheque_bounces", "unusual_withdrawals", "related_party_transfers")):
+            if any(k in data for k in ("cheque_bounces", "unusual_withdrawals", "related_party_transfers", "total_credits")):
                 return {
                     "cheque_bounces": int(_to_float(data.get("cheque_bounces"))),
                     "unusual_withdrawals": int(_to_float(data.get("unusual_withdrawals"))),
                     "related_party_transfers": int(_to_float(data.get("related_party_transfers"))),
+                    "total_credits": _to_float(data.get("total_credits") or data.get("credits")),
+                    "total_debits": _to_float(data.get("total_debits") or data.get("debits")),
                 }, txs
             rows = txs
         elif isinstance(data, list):
@@ -111,12 +113,17 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
     bounces = 0
     unusual_withdrawals = 0
     related_party = 0
+    total_credits = 0.0
+    total_debits = 0.0
     txs: List[Dict[str, Any]] = []
 
     for row in rows:
         norm = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
         desc = str(norm.get("description") or norm.get("narration") or norm.get("particulars") or norm.get("remarks") or "").lower()
         debit = _to_float(norm.get("debit") or norm.get("withdrawal") or norm.get("dr"))
+        credit = _to_float(norm.get("credit") or norm.get("deposit") or norm.get("cr"))
+        total_debits += debit
+        total_credits += credit
         if re.search(r'\b(bounce|bounced|dishonour|dishonor|return|returned|nsf|insufficient)\b', desc):
             bounces += 1
         if re.search(r'\b(cash|atm|self)\b', desc) and debit >= 500_000:
@@ -127,11 +134,13 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
             txs.append({
                 "from": norm.get("from") or norm.get("sender"),
                 "to": norm.get("to") or norm.get("receiver") or norm.get("counterparty"),
-                "amount": debit or _to_float(norm.get("amount")),
+                "amount": debit or credit or _to_float(norm.get("amount")),
             })
 
     return {
         "cheque_bounces": bounces,
         "unusual_withdrawals": unusual_withdrawals,
         "related_party_transfers": related_party,
+        "total_credits": round(total_credits, 2),
+        "total_debits": round(total_debits, 2),
     }, txs
