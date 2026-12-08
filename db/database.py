@@ -1,51 +1,67 @@
-"""Portable SQLite / PostgreSQL (Neon & Supabase) database configuration."""
+"""NeonDB PostgreSQL database configuration (no SQLite fallback)."""
 import os
 from contextlib import contextmanager
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-DEFAULT_SQLITE_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "intelli_credit.db")
+from db.neon_ws import get_or_start_bridge
+
+load_dotenv()
 
 
 def get_database_url() -> str:
+    """Validate and normalize NeonDB PostgreSQL DATABASE_URL."""
     raw = (os.getenv("DATABASE_URL") or "").strip()
     if not raw:
-        os.makedirs(os.path.dirname(DEFAULT_SQLITE_PATH), exist_ok=True)
-        return f"sqlite:///{DEFAULT_SQLITE_PATH}"
+        raise RuntimeError(
+            "DATABASE_URL is not configured. Set your NeonDB PostgreSQL URL in .env."
+        )
+    if raw.startswith("sqlite"):
+        raise RuntimeError(
+            "SQLite is disabled. Configure DATABASE_URL with a NeonDB PostgreSQL connection string."
+        )
     if raw.startswith("postgres://"):
-        raw = "postgresql+psycopg://" + raw[len("postgres://"):]
-    elif raw.startswith("postgresql://"):
-        raw = "postgresql+psycopg://" + raw[len("postgresql://"):]
-    return raw
+        return "postgresql+psycopg://" + raw[len("postgres://"):]
+    if raw.startswith("postgresql://"):
+        return "postgresql+psycopg://" + raw[len("postgresql://"):]
+    if raw.startswith("postgresql+psycopg://"):
+        return raw
+    raise RuntimeError(
+        "Unsupported DATABASE_URL scheme. Expected postgres:// or postgresql:// for NeonDB."
+    )
 
 
 DATABASE_URL = get_database_url()
-IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
-engine_kwargs = {"pool_pre_ping": True}
-if IS_SQLITE:
-    engine_kwargs["connect_args"] = {"check_same_thread": False}
-else:
-    # NeonDB / serverless PostgreSQL pool tuning
-    engine_kwargs["pool_recycle"] = 300
-    engine_kwargs["pool_size"] = 5
-    engine_kwargs["max_overflow"] = 10
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    pool_recycle=300,
+    pool_size=5,
+    max_overflow=10,
+)
 
-engine = create_engine(DATABASE_URL, **engine_kwargs)
 
-if IS_SQLITE:
-    @event.listens_for(engine, "connect")
-    def _set_sqlite_pragma(dbapi_conn, _conn_record):
-        cur = dbapi_conn.cursor()
-        cur.execute("PRAGMA foreign_keys=ON;")
-        cur.close()
+@event.listens_for(engine, "do_connect")
+def _route_neon_via_ws_if_blocked(_dialect, _conn_rec, _cargs, cparams) -> None:
+    """Transparently route NeonDB over port 443 WebSockets if port 5432 is blocked."""
+    host = cparams.get("host")
+    port = int(cparams.get("port") or 5432)
+    bridge = get_or_start_bridge(host, port)
+    if bridge is not None:
+        cparams["host"] = "127.0.0.1"
+        cparams["port"] = bridge.port
+        cparams["sslmode"] = "disable"
+        cparams.pop("channel_binding", None)
+
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
 def init_db() -> None:
-    """Create all tables if they do not exist."""
+    """Create all tables in NeonDB if they do not exist."""
     import db.models  # noqa: F401
     Base.metadata.create_all(bind=engine)
 
