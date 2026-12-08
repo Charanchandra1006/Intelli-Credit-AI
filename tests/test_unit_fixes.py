@@ -604,6 +604,15 @@ def test_e2e_regressions_indas_liabilities_and_director_profile_guard():
     parser.validate_financial_data(indas_data)
     assert indas_data["total_liabilities"] == pytest.approx(663_100_000)
 
+    # 1b. Sanity check flags 10x decimal errors on total_debt > total_assets/total_liabilities
+    assert DocumentParser._check_extraction_sanity({
+        "revenue": 7_210_674_000,
+        "total_assets": 30_513_964_000,
+        "total_liabilities": 23_149_591_000,
+        "total_debt": 221_683_400_000,
+        "equity": 7_364_373_000,
+    }) != ""
+
     # 2. Neutral executive compensation bio does NOT trigger flagged_directors
     class _FakeFinbert:
         def analyze_sentiment(self, _text):

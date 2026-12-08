@@ -562,12 +562,18 @@ Document text:
         ebitda = float(data.get("ebitda") or 0)
         assets = float(data.get("total_assets") or 0)
         liab = float(data.get("total_liabilities") or 0)
+        debt = float(data.get("total_debt") or 0)
         equity = float(data.get("equity") or 0)
 
         if rev > 0 and abs(ebitda) > rev * 1.5:
             return (
                 f"EBITDA ({ebitda:,.0f}) exceeds 1.5x Revenue ({rev:,.0f}); "
                 "re-check units and current-year column."
+            )
+        if (assets > 0 and debt > assets * 1.1) or (liab > 0 and debt > liab * 1.25):
+            return (
+                f"Extracted total_debt ({debt:,.0f}) exceeds total_assets ({assets:,.0f}) / "
+                f"total_liabilities ({liab:,.0f}); verify decimal placement and units."
             )
         if assets > 0 and liab > 0 and equity != 0:
             rhs = liab + equity
