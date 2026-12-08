@@ -15,14 +15,14 @@ os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 # ─────────────────────────────────────────────────────────────────────────────
 
-import shutil
+import re
 import uuid
 import time
-import logging
 from typing import Dict, Any, Optional
 from utils.structured_inputs import parse_gst_bytes, parse_bank_bytes
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Security, Depends
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.api_key import APIKeyHeader
 from dotenv import load_dotenv
@@ -98,6 +98,45 @@ async def get_progress(request_id: str):
     return state
 
 
+MAX_PDF_BYTES = 50 * 1024 * 1024        # 50 MB
+MAX_STRUCTURED_BYTES = 10 * 1024 * 1024 # 10 MB
+TEMP_UPLOAD_DIR = "temp"
+
+
+async def _save_validated_pdf(upload: UploadFile, request_id: str) -> str:
+    """Validate PDF magic bytes + size limit, sanitize filename, and save into temp/."""
+    os.makedirs(TEMP_UPLOAD_DIR, exist_ok=True)
+    raw_name = os.path.basename(upload.filename or "upload.pdf")
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name) or "upload.pdf"
+    dest_path = os.path.join(TEMP_UPLOAD_DIR, f"temp_{request_id}_{safe_name}")
+
+    total = 0
+    first_chunk = True
+    try:
+        with open(dest_path, "wb") as out:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk:
+                    break
+                if first_chunk:
+                    if not chunk.startswith(b"%PDF"):
+                        raise HTTPException(status_code=400, detail="Invalid PDF file (missing %PDF header).")
+                    first_chunk = False
+                total += len(chunk)
+                if total > MAX_PDF_BYTES:
+                    raise HTTPException(status_code=413, detail="PDF file exceeds 50 MB size limit.")
+                out.write(chunk)
+        if first_chunk:
+            raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
+        return dest_path
+    except HTTPException:
+        _safe_delete(dest_path)
+        raise
+    except Exception:
+        _safe_delete(dest_path)
+        raise
+
+
 @app.post("/analyze-company", response_model=Dict[str, Any])
 async def analyze_company(
     company_name: str = Form(...),
@@ -130,13 +169,13 @@ async def analyze_company(
     prog.init(request_id, company_name.strip())
 
     logger.info(f"Received request for {company_name} — file: {file.filename} — id: {request_id}")
-    temp_file_path = f"temp_{request_id}_{file.filename}"
+    temp_file_path = ""
 
     try:
-        with open(temp_file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+        temp_file_path = await _save_validated_pdf(file, request_id)
 
-        result = run_credit_analysis(
+        result = await run_in_threadpool(
+            run_credit_analysis,
             document_path=temp_file_path,
             company_name=company_name.strip(),
             request_id=request_id,
@@ -228,15 +267,17 @@ async def analyze_caf(
     if file.content_type not in ("application/pdf", "application/octet-stream"):
         raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
 
+    if not company_name.strip():
+        raise HTTPException(status_code=400, detail="company_name cannot be empty.")
+
     if not request_id or len(request_id) < 8:
         request_id = uuid.uuid4().hex
     prog.init(request_id, company_name.strip())
 
-    temp_file_path = f"temp_{request_id}_{file.filename}"
+    temp_file_path = ""
 
     try:
-        with open(temp_file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+        temp_file_path = await _save_validated_pdf(file, request_id)
 
         from caf_engine.caf_extractor import CAFExtractor
         from risk_models.affordability_engine import AffordabilityEngine
@@ -245,7 +286,7 @@ async def analyze_caf(
         # Financial reconciliation & affordability are computed inside the pipeline
         # immediately after Step 3 using the authoritative 3-bucket Gemini extraction.
         extractor  = CAFExtractor()
-        caf_result = extractor.extract(temp_file_path, skip_financials=True)
+        caf_result = await run_in_threadpool(extractor.extract, temp_file_path, skip_financials=True)
 
         caf_input = {
             "declared_revenue":       declared_revenue,
@@ -262,25 +303,34 @@ async def analyze_caf(
         if gst_file and gst_file.filename:
             try:
                 gst_raw = await gst_file.read()
+                if len(gst_raw) > MAX_STRUCTURED_BYTES:
+                    raise HTTPException(status_code=413, detail="GST file exceeds 10 MB size limit.")
                 parsed_gst, gst_txs = parse_gst_bytes(gst_raw, gst_file.filename)
                 if parsed_gst:
                     gst_data = parsed_gst
                 transactions.extend(gst_txs)
+            except HTTPException:
+                raise
             except Exception as parse_err:
                 raise HTTPException(status_code=400, detail=f"Invalid GST file: {parse_err}")
 
         if bank_file and bank_file.filename:
             try:
                 bank_raw = await bank_file.read()
+                if len(bank_raw) > MAX_STRUCTURED_BYTES:
+                    raise HTTPException(status_code=413, detail="Bank statement file exceeds 10 MB size limit.")
                 parsed_bank, bank_txs = parse_bank_bytes(bank_raw, bank_file.filename)
                 if parsed_bank:
                     bank_data = parsed_bank
                 transactions.extend(bank_txs)
+            except HTTPException:
+                raise
             except Exception as parse_err:
                 raise HTTPException(status_code=400, detail=f"Invalid bank statement file: {parse_err}")
 
         # ── Phase B: Full 12-step pipeline with CAF signals ───────────────
-        pipeline_result = run_credit_analysis(
+        pipeline_result = await run_in_threadpool(
+            run_credit_analysis,
             document_path=temp_file_path,
             company_name=company_name.strip(),
             request_id=request_id,
