@@ -54,6 +54,10 @@ vectors/
 mock_data/
 temp/
 sample_docs/
+data/
+*.db
+*.sqlite
+*.sqlite3
 
 # Exclude batch files but keep start_all.bat
 *.bat

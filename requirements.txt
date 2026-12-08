@@ -22,6 +22,10 @@ tavily-python>=0.5.0
 # Vector Database
 pinecone>=5.0.0
 
+# Relational Database (SQLite default + Neon/Supabase PostgreSQL via DATABASE_URL)
+sqlalchemy>=2.0.0
+psycopg[binary]>=3.1.0
+
 # API & Integration
 fastapi>=0.109.0
 uvicorn>=0.27.0
