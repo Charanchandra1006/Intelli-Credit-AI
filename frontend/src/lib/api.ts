@@ -1,4 +1,8 @@
-import { CreditAnalysisResult } from "@/types/analysis";
+import {
+  ApplicationDetailResponse,
+  ApplicationSummary,
+  CreditAnalysisResult,
+} from "@/types/analysis";
 import { queryClient } from "@/lib/queryClient";
 
 export const API_BASE =
@@ -102,3 +106,61 @@ export const runCreditAnalysis = async (
 
   return response.json();
 };
+
+export async function fetchApplications(
+  limit = 50,
+): Promise<ApplicationSummary[]> {
+  const res = await fetch(`${API_BASE}/applications?limit=${limit}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch applications (${res.status})`);
+  }
+  const body = await res.json();
+  return body.applications || [];
+}
+
+export async function fetchApplicationDetail(
+  applicationId: number,
+): Promise<ApplicationDetailResponse> {
+  const res = await fetch(`${API_BASE}/applications/${applicationId}`);
+  if (!res.ok) {
+    throw new Error(`Failed to load application #${applicationId}`);
+  }
+  return res.json();
+}
+
+export async function submitDecisionOverride(
+  applicationId: number,
+  payload: {
+    reviewer: string;
+    override_decision: string;
+    override_reason: string;
+  },
+): Promise<{
+  application_id: number;
+  decision_id: number;
+  original_decision: string;
+  override_decision: string;
+  reviewer: string;
+  override_reason: string;
+  reviewed_at: string;
+}> {
+  const res = await fetch(
+    `${API_BASE}/applications/${applicationId}/override`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      msg = extractErrorMessage(body, res.status);
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return res.json();
+}

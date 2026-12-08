@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
@@ -29,8 +30,16 @@ export default function RootLayout({
                   Intelli-Credit
                 </h1>
               </div>
-              <nav className="text-sm font-medium text-slate-300">
-                AI Credit Decisioning Engine
+              <nav className="flex items-center gap-5 text-sm font-medium text-slate-300">
+                <Link href="/upload" className="hover:text-white transition-colors">
+                  New Analysis
+                </Link>
+                <Link href="/history" className="hover:text-white transition-colors">
+                  History
+                </Link>
+                <Link href="/analysis" className="hover:text-white transition-colors">
+                  Report
+                </Link>
               </nav>
             </header>
             <main className="flex-1 overflow-x-hidden">{children}</main>

@@ -147,6 +147,15 @@ export type CreditAnalysisResult = {
   loan_recommendation?: string;
   final_credit_decision?: string;
   request_id?: string;
+  application_id?: number;
+  company_id?: number;
+  decision_id?: number;
+  human_review?: {
+    reviewer?: string | null;
+    override_decision?: string | null;
+    override_reason?: string | null;
+    reviewed_at?: string | null;
+  };
   // CAF-enhanced & Entity Resolution fields
   caf_data?: CAFData;
   entity_resolution?: EntityResolution;
@@ -221,4 +230,44 @@ export type CreditAnalysisResult = {
   stress_testing?: any;
   corporate_network?: any;
   monitoring_alert?: any;
+};
+
+export type ApplicationSummary = {
+  application_id: number;
+  request_id: string;
+  company_id: number;
+  company_name: string;
+  mode: string;
+  status: string;
+  created_at: string | null;
+  score: number | null;
+  rating: string | null;
+  decision: string | null;
+  raw_decision: string | null;
+  reviewer: string | null;
+  override_decision: string | null;
+};
+
+export type ApplicationDetailResponse = {
+  application_id: number;
+  request_id: string;
+  mode: string;
+  status: string;
+  created_at: string | null;
+  company?: CompanyProfile & { id: number };
+  findings?: any[];
+  decision?: {
+    id: number;
+    score: number;
+    rating: string;
+    default_probability: number;
+    fraud_risk: string;
+    decision: string;
+    reasons: string[];
+    reviewer?: string | null;
+    override_decision?: string | null;
+    override_reason?: string | null;
+    reviewed_at?: string | null;
+  };
+  result?: CreditAnalysisResult | null;
 };
