@@ -7,6 +7,7 @@ connection over WebSocket port 443.
 """
 import socket
 import threading
+import time
 from typing import Dict, Optional
 
 import websockets.sync.client as ws_client
@@ -63,10 +64,23 @@ class NeonWebSocketBridge:
 
     def _relay_connection(self, client_sock: socket.socket) -> None:
         ws_conn = None
-        try:
-            ws_conn = ws_client.connect(self._ws_url, open_timeout=10, max_size=None)
-        except Exception as exc:
-            logger.warning("NeonDB WebSocket connect failed (%s): %s", self._ws_url, exc)
+        last_exc = None
+        for attempt, delay in enumerate((0.5, 1.5, 0.0), start=1):
+            try:
+                ws_conn = ws_client.connect(self._ws_url, open_timeout=10, max_size=None)
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 3:
+                    logger.warning(
+                        "NeonDB WebSocket connect attempt %d/3 failed (%s): %s — retrying...",
+                        attempt,
+                        self._ws_url,
+                        exc,
+                    )
+                    time.sleep(delay)
+        if ws_conn is None:
+            logger.warning("NeonDB WebSocket connect failed (%s): %s", self._ws_url, last_exc)
             try:
                 client_sock.close()
             except OSError:

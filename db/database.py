@@ -58,12 +58,17 @@ def _route_neon_via_ws_if_blocked(_dialect, _conn_rec, _cargs, cparams) -> None:
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+_initialized_engines = set()
 
 
 def init_db() -> None:
-    """Create all tables in NeonDB if they do not exist."""
+    """Create all tables in NeonDB if they do not exist (cached per engine)."""
+    eng_id = id(engine)
+    if eng_id in _initialized_engines:
+        return
     import db.models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    _initialized_engines.add(eng_id)
 
 
 @contextmanager
