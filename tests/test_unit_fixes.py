@@ -239,3 +239,84 @@ def test_phase0_hardening_ratios_research_dscr_and_upload_validation():
     assert "%PDF" in bad.json()["detail"]
 
 
+def test_phase1_sqlite_persistence_and_history_endpoints(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import db.database as db_mod
+    import db.repository as repo_mod
+    import main
+
+    test_db = tmp_path / "test_phase1.db"
+    test_engine = create_engine(f"sqlite:///{test_db}", connect_args={"check_same_thread": False})
+    TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    monkeypatch.setattr(db_mod, "engine", test_engine)
+    monkeypatch.setattr(db_mod, "SessionLocal", TestSession)
+    monkeypatch.setattr(repo_mod, "UPLOAD_STORE_DIR", str(tmp_path / "uploads"))
+    db_mod.init_db()
+
+    # Check Postgres URL normalization without connecting
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require")
+    assert db_mod.get_database_url().startswith("postgresql+psycopg://")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    mock_pipeline_out = {
+        "financial_data": {"revenue": 500_000_000, "net_profit": 50_000_000, "total_debt": 100_000_000, "equity": 300_000_000, "revenue_prior_year": 420_000_000},
+        "financial_ratios": {"debt_to_equity": 0.33, "profit_margin": 0.10},
+        "financial_sentiment": {"positive": 0.7, "negative": 0.1, "neutral": 0.2},
+        "research_results": {
+            "research_available": True,
+            "negative_news": 0,
+            "litigation_cases": 0,
+            "sector_outlook": "low",
+            "retrieved_news": ["Clean article"],
+            "news_articles": [{"title": "Clean News", "url": "https://example.com/news", "published_date": "2026-01-01", "snippet": "Company expanded operations."}],
+            "aggregate_legal_risk_score": 0.1,
+            "active_litigation_detected": False,
+        },
+        "legal_risk_score": 0.1,
+        "risk_score": 28,
+        "default_probability": 0.0336,
+        "credit_rating": "AA",
+        "fraud_risk": "low",
+        "fraud_flags": [],
+        "top_risk_factors": ["Low Debt-to-Equity ratio"],
+        "early_warning_signals": [],
+        "loan_recommendation": "APPROVE — All thresholds ok",
+        "final_credit_decision": "APPROVE",
+        "cam_report": "1. BORROWER OVERVIEW...",
+    }
+
+    client = TestClient(main.app)
+    with patch("main.run_credit_analysis", return_value=mock_pipeline_out):
+        resp = client.post(
+            "/analyze-company",
+            data={"company_name": "Persist Test Ltd", "request_id": "phase1dbtest01"},
+            files={"file": ("annual.pdf", b"%PDF-1.4 sample content", "application/pdf")},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    app_id = body["application_id"]
+    assert app_id >= 1
+
+    apps = client.get("/applications").json()["applications"]
+    assert len(apps) == 1
+    assert apps[0]["company_name"] == "Persist Test Ltd"
+    assert apps[0]["decision"] == "APPROVE"
+
+    detail = client.get(f"/applications/{app_id}").json()
+    assert detail["documents"][0]["sha256"]
+    assert len(detail["financials"]) == 5
+    assert len(detail["findings"]) == 1
+    assert detail["findings"][0]["source"]["url"] == "https://example.com/news"
+
+    ov = client.post(
+        f"/applications/{app_id}/override",
+        json={"reviewer": "A. Sharma", "override_decision": "CONDITIONAL APPROVAL", "override_reason": "Require board resolution"},
+    )
+    assert ov.status_code == 200
+    assert ov.json()["override_decision"] == "CONDITIONAL APPROVAL"
+    assert client.get("/applications").json()["applications"][0]["decision"] == "CONDITIONAL APPROVAL"
+
+
+
