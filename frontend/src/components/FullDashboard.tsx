@@ -407,6 +407,69 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
         </SectionCard>
       )}
 
+      {/* ── Multi-Source Financial Triangulation ───────────────────────────── */}
+      {data.triangulation?.available && (
+        <SectionCard
+          title="Multi-Source Financial Triangulation"
+          icon={<Scale className="w-4 h-4" />}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500">Sources Compared:</span>
+              {(data.triangulation.sources_compared || []).map((s, idx) => (
+                <span
+                  key={idx}
+                  className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-full px-2.5 py-0.5 font-medium"
+                >
+                  {s}
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-bold text-slate-700">
+                Integrity Score: {data.triangulation.triangulation_score ?? "—"}/100
+              </span>
+              <StatusBadge status={data.triangulation.overall_integrity || "VERIFIED"} />
+            </div>
+          </div>
+
+          {data.triangulation.checks && data.triangulation.checks.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-slate-400 font-semibold">
+                    <th className="text-left pb-2 pr-3">Verification Check</th>
+                    <th className="text-left pb-2 pr-3">Comparison</th>
+                    <th className="text-right pb-2 pr-3">Variance</th>
+                    <th className="text-right pb-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-50">
+                  {data.triangulation.checks.map((chk, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50/60">
+                      <td className="py-2.5 pr-3">
+                        <p className="font-semibold text-slate-700">{chk.check}</p>
+                        <p className="text-[11px] text-slate-400">{chk.note}</p>
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-600">
+                        {chk.source_a}: {typeof chk.value_a === "number" ? fmtNum(chk.value_a) : chk.value_a} vs{" "}
+                        {chk.source_b}: {typeof chk.value_b === "number" ? fmtNum(chk.value_b) : chk.value_b}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono text-slate-600">
+                        {chk.variance_pct != null ? `${chk.variance_pct.toFixed(1)}%` : "—"}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <StatusBadge status={chk.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      )}
+
       {/* ── S4: Loan Affordability ─────────────────────────────────────────────  */}
       {afford && data.caf_data && (
         <SectionCard
@@ -773,6 +836,16 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                   color={data.bank_statement_analysis.cash_flow_risk_score > 60 ? "red" : "amber"}
                 />
               )}
+            </div>
+          )}
+
+          {data.circular_trading?.available && data.circular_trading?.path && (
+            <div className="mb-4 bg-red-50 border border-red-100 rounded-xl p-3 text-xs text-red-700">
+              <p className="font-bold">Circular Trading Loop Detected</p>
+              <p className="mt-0.5 font-mono">
+                {data.circular_trading.path}
+                {data.circular_trading.cycle_volume ? ` (Volume: ${fmtNum(data.circular_trading.cycle_volume)})` : ""}
+              </p>
             </div>
           )}
 

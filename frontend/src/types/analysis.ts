@@ -201,6 +201,23 @@ export type CreditAnalysisResult = {
   shareholding_pattern?: any;
   circular_trading?: any;
   early_warning_signals?: string[];
+  triangulation?: {
+    available?: boolean;
+    sources_compared?: string[];
+    checks?: {
+      check: string;
+      source_a: string;
+      value_a: number | string;
+      source_b: string;
+      value_b: number | string;
+      variance_pct?: number | null;
+      status: "OK" | "WARNING" | "FLAG";
+      note: string;
+    }[];
+    flags?: string[];
+    triangulation_score?: number;
+    overall_integrity?: "VERIFIED" | "WARNING" | "MISMATCH";
+  };
   stress_testing?: any;
   corporate_network?: any;
   monitoring_alert?: any;

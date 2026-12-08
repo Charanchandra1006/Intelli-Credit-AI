@@ -482,6 +482,82 @@ def test_phase3_director_screening_litigation_and_person_persistence(tmp_path, m
         assert p_finding.category == "director_adverse"
 
 
+def test_phase4_triangulation_circular_paths_and_fraud_rules():
+    from utils.structured_inputs import parse_bank_bytes
+    from structured_data.gst_analyzer import GSTAnalyzer
+    from structured_data.bank_statement_analyzer import BankStatementAnalyzer
+    from fraud_detection.circular_trading_detector import CircularTradingDetector
+    from risk_models.triangulation_engine import FinancialTriangulationEngine
+    from risk_models.random_forest_model import FraudDetectionEngine
+
+    # 1. Bank parser extracts total_credits and total_debits
+    bank_csv = (
+        b"date,description,debit,credit\n"
+        b"2026-01-01,Customer receipt,0,3000000\n"
+        b"2026-01-05,Cheque bounce NSF,100000,0\n"
+        b"2026-01-10,Cheque return inward,100000,0\n"
+    )
+    bank_summary, _ = parse_bank_bytes(bank_csv, "bank.csv")
+    assert bank_summary["total_credits"] == pytest.approx(3_000_000)
+    assert bank_summary["cheque_bounces"] == 2
+    bank_res = BankStatementAnalyzer().analyze(bank_summary)
+    assert bank_res["total_credits"] == pytest.approx(3_000_000)
+
+    # 2. Circular trading detector captures exact cycle paths and volume
+    txs = [
+        {"from": "CoA", "to": "CoB", "amount": 500_000},
+        {"from": "CoB", "to": "CoC", "amount": 500_000},
+        {"from": "CoC", "to": "CoA", "amount": 500_000},
+    ]
+    circ = CircularTradingDetector().detect(txs)
+    assert circ["available"] is True
+    assert circ["cycles_detected"] == 1
+    assert "CoA" in circ["path"] and "->" in circ["path"]
+    assert circ["cycle_volume"] == pytest.approx(1_500_000)
+    assert circ["circular_trading_risk"] == "HIGH"
+
+    # 3. Triangulation flags GST divergence, low bank realization, and circular flow
+    fin_data = {
+        "revenue": 10_000_000,
+        "net_profit": 1_200_000,
+        "operating_cash_flow": -800_000,
+        "total_debt": 4_000_000,
+        "interest_expense": 400_000,
+        "total_assets": 20_000_000,
+        "total_liabilities": 12_000_000,
+        "equity": 8_000_000,
+        "revenue_prior_year": 3_000_000,
+    }
+    gst_res = GSTAnalyzer().analyze({"gst_turnover": 6_000_000, "financial_revenue": 10_000_000})
+    tri = FinancialTriangulationEngine().triangulate(
+        financial_data=fin_data,
+        gst_analysis=gst_res,
+        bank_analysis=bank_res,
+        circular_trading=circ,
+    )
+    assert tri["available"] is True
+    assert tri["overall_integrity"] == "MISMATCH"
+    assert tri["triangulation_score"] < 50
+    assert "GST Returns" in tri["sources_compared"]
+    assert "Bank Statements" in tri["sources_compared"]
+
+    # 4. FraudDetectionEngine catches multi-source triangulation, circular, bank & YoY spike rules
+    fraud = FraudDetectionEngine().evaluate_fraud_risk(
+        financial_data=fin_data,
+        triangulation=tri,
+        gst_analysis=gst_res,
+        bank_analysis=bank_res,
+        circular_trading=circ,
+    )
+    assert fraud["fraud_risk"] == "high"
+    joined = " | ".join(fraud["fraud_flags"])
+    assert "TRIANGULATION_GST_MISMATCH" in joined
+    assert "CIRCULAR_TRADING" in joined
+    assert "BANK_DISTRESS" in joined
+    assert "REVENUE_QUALITY_SPIKE" in joined
+
+
+
 
 
 
