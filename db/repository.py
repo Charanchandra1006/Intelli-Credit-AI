@@ -398,6 +398,33 @@ def persist_analysis_run(
                 source_id=reg_src.id,
             ))
 
+        tri = result.get("triangulation") or {}
+        for chk in tri.get("checks") or []:
+            if chk.get("status") in ("FLAG", "WARNING"):
+                db.add(Finding(
+                    application_id=app_row.id,
+                    entity_type="company",
+                    entity_id=company.id,
+                    category="triangulation",
+                    claim=f"{chk.get('check')}: {chk.get('note')}"[:500],
+                    severity="HIGH" if chk.get("status") == "FLAG" else "MEDIUM",
+                    confidence=0.9,
+                    source_id=pdf_src_id,
+                ))
+
+        circ = result.get("circular_trading") or {}
+        if circ.get("available") and (circ.get("cycles_detected") or 0) > 0:
+            db.add(Finding(
+                application_id=app_row.id,
+                entity_type="company",
+                entity_id=company.id,
+                category="circular_trading",
+                claim=f"Circular trading cycles={circ['cycles_detected']}, path={circ.get('path')}, volume={circ.get('cycle_volume', 0)}"[:500],
+                severity="HIGH",
+                confidence=0.9,
+                source_id=pdf_src_id,
+            ))
+
         # Store Decision
         decision_obj = result.get("decision") or {}
         decision_code = (

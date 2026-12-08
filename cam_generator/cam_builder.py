@@ -88,7 +88,8 @@ def _interpret_ic(val) -> str:
 def _build_local_cam(company: str, fd: dict, ratios: dict,
                      risk: dict, fraud: dict, intel: dict,
                      factors: list, recommendation: str,
-                     entity_res: dict = None, mca: dict = None, lit_intel: dict = None) -> str:
+                     entity_res: dict = None, mca: dict = None, lit_intel: dict = None,
+                     triangulation: dict = None) -> str:
     """
     Builds a structured local CAM when Gemini is unavailable.
     Plain text, bank-style format.
@@ -110,6 +111,12 @@ def _build_local_cam(company: str, fd: dict, ratios: dict,
         if c.get("url"):
             citations.append(f"  - [{c.get('forum', 'Source')}] {c.get('title', 'Finding')} ({c.get('url')})")
     citation_block = "\n".join(citations[:6]) if citations else "  - No external adverse citations recorded"
+    tri_d = triangulation or {}
+    tri_summary = (
+        f"{tri_d.get('overall_integrity', 'N/A')} (Score: {tri_d.get('triangulation_score', 'N/A')}/100, "
+        f"Sources: {', '.join(tri_d.get('sources_compared') or ['PDF'])})"
+        if tri_d.get("available") else "Not available"
+    )
 
     return f"""CREDIT APPRAISAL MEMORANDUM
 CONFIDENTIAL - FOR CREDIT COMMITTEE USE ONLY
@@ -160,6 +167,7 @@ Credit Rating:          {rating}
 Default Probability:    {dp}
 Fraud Risk:             {str(fraud.get('fraud_risk', 'Low')).title()}
 Fraud Anomaly Flags:    {'; '.join(fraud.get('fraud_flags', [])) or 'None detected'}
+Triangulation Check:    {tri_summary}
 
 Sector Risk Level:      {str(intel.get('sector_risk', 'Unknown')).title()}
 Active Litigation:      {intel.get('litigation_cases', 0)} case(s)
@@ -213,7 +221,8 @@ class CAMBuilder:
                      loan_recommendation: str,
                      entity_resolution: Dict[str, Any] = None,
                      mca_filings: Dict[str, Any] = None,
-                     litigation_intelligence: Dict[str, Any] = None) -> Dict[str, str]:
+                     litigation_intelligence: Dict[str, Any] = None,
+                     triangulation: Dict[str, Any] = None) -> Dict[str, str]:
 
         fd = financial_data.get("financial_data", financial_data)
         ratios = financial_ratios.get("financial_ratios", financial_ratios)
@@ -256,6 +265,11 @@ class CAMBuilder:
                 legal_citations.append(f"  - [{a.get('category', 'news')}] {a.get('title', 'Article')} ({a['url']})")
         citations_str = "\n".join(legal_citations[:8]) or "  - No external source links retrieved"
 
+        tri_d = triangulation or {}
+        tri_line = (
+            f"  Triangulation Integrity: {tri_d.get('overall_integrity', 'N/A')} ({tri_d.get('triangulation_score', 'N/A')}/100) across {', '.join(tri_d.get('sources_compared') or ['PDF'])}"
+            if tri_d.get("available") else "  Triangulation Integrity: PDF only"
+        )
         today = datetime.date.today().strftime("%d %B %Y")
 
         # Compact, focused prompt — avoids token limit disconnects
@@ -274,6 +288,7 @@ DATE: {today}
 STATUTORY & DIRECTOR SCREENING:
   Auditor Opinion: {mca_d.get('auditor_opinion') or 'N/A'} | Going Concern Issue: {mca_d.get('going_concern_uncertainty', False)} | CARO Default: {mca_d.get('caro_default_reported', False)}
   Directors Screened: {dir_screen.get('screened_count', 0)} | Flagged Directors: {', '.join(dir_screen.get('flagged_directors') or []) or 'None'}
+{tri_line}
 
 VERIFIED CITATIONS & SOURCES (cite URLs in Section 6 if relevant):
 {citations_str}
@@ -346,6 +361,7 @@ Write the CAM with these 9 sections in UPPERCASE PLAIN TEXT headings:
             entity_res=entity_resolution,
             mca=mca_filings,
             lit_intel=litigation_intelligence,
+            triangulation=triangulation,
         )
         logger.info("Local structured CAM generated as fallback.")
         return {"cam_report": local_cam}

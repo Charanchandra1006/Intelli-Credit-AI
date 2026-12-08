@@ -45,6 +45,7 @@ from risk_models.stress_testing_engine import StressTestingEngine
 from corporate_analysis.corporate_network_ai import CorporateNetworkAI
 from monitoring.early_warning_monitor import EarlyWarningMonitor
 from entity_resolution.entity_resolver import EntityResolver
+from risk_models.triangulation_engine import FinancialTriangulationEngine
 
 logger = get_logger(__name__)
 
@@ -79,6 +80,7 @@ class AIPipelineEngine:
         self.corporate_network = CorporateNetworkAI()
         self.early_monitor = EarlyWarningMonitor()
         self.entity_resolver = EntityResolver()
+        self.triangulation_engine = FinancialTriangulationEngine()
 
         # Session-level caches — keyed by doc path / company name
         self._doc_cache:      Dict[str, Dict] = {}
@@ -248,24 +250,8 @@ class AIPipelineEngine:
             )
             logger.info(f"STEP 9: score={risk_prediction['risk_score']}  rating={risk_prediction['credit_rating']}")
 
-            # ── STEP 10: Fraud Detection ───────────────────────────────────────
-            prog.update(request_id, 10)
-            logger.info("STEP 10: Running fraud/anomaly detection...")
-            fraud_evaluation = self.fraud_engine.evaluate_fraud_risk(
-                financial_data=financial_data,
-                reconciliation=reconciliation,      # include CAF mismatch signal
-            )
-
-            # ── STEP 11: SHAP Explainability ──────────────────────────────────
-            prog.update(request_id, 11)
-            logger.info("STEP 11: Generating SHAP explanations...")
-            explanations = self.explainer.explain_prediction(
-                ratios=augmented_ratios,
-                risk_score=risk_prediction.get("risk_score", 0)
-            )
-
-            # ── Structured, Due Diligence & Enterprise Integrations ─────────────
-            logger.info("Executing advanced enterprise analytics...")
+            # ── Structured, MCA & Multi-Source Financial Triangulation ─────────
+            logger.info("Executing structured analytics, MCA scan & financial triangulation...")
             gst_payload = None
             if gst_data:
                 gst_payload = dict(gst_data)
@@ -276,8 +262,26 @@ class AIPipelineEngine:
             bank_res = self.bank_analyzer.analyze(bank_data)
             insight_res = self.insights_processor.process(field_notes)
             circular_res = self.circular_detector.detect(transactions or [])
+            mca_res = self.mca_analyzer.analyze(
+                company_name,
+                cin=entity_res.get("cin"),
+                pan=entity_res.get("pan"),
+                gstin=entity_res.get("gstin"),
+                document_path=document_path,
+                entity_resolution=entity_res,
+                tavily_client=self.research_agent.tavily_client,
+            )
+            triangulation_res = self.triangulation_engine.triangulate(
+                financial_data=financial_data,
+                caf_data=caf_data,
+                gst_analysis=gst_res,
+                bank_analysis=bank_res,
+                mca_filings=mca_res,
+                circular_trading=circular_res,
+                corporate_network=network_res,
+            )
 
-            # Incorporate optional field-note & structured risk adjustments cleanly
+            # Incorporate optional field-note, structured & triangulation risk adjustments cleanly
             adj = int(insight_res.get("insight_risk_adjustment") or 0)
             if gst_res.get("available") and (gst_res.get("variance_pct") or 0) > 15:
                 adj += 8
@@ -285,9 +289,32 @@ class AIPipelineEngine:
                 adj += 6
             if circular_res.get("available") and circular_res.get("circular_trading_risk") == "HIGH":
                 adj += 10
+            if mca_res.get("caro_default_reported"):
+                adj += 8
             if adj != 0:
                 remapped = self.risk_model.assign_rating_and_pd(risk_prediction["risk_score"] + adj)
                 risk_prediction.update(remapped)
+
+            # ── STEP 10: Fraud Detection (Multi-Source) ────────────────────────
+            prog.update(request_id, 10)
+            logger.info("STEP 10: Running multi-source fraud/anomaly detection...")
+            fraud_evaluation = self.fraud_engine.evaluate_fraud_risk(
+                financial_data=financial_data,
+                reconciliation=reconciliation,
+                triangulation=triangulation_res,
+                gst_analysis=gst_res,
+                bank_analysis=bank_res,
+                circular_trading=circular_res,
+                mca_filings=mca_res,
+            )
+
+            # ── STEP 11: SHAP Explainability ──────────────────────────────────
+            prog.update(request_id, 11)
+            logger.info("STEP 11: Generating SHAP explanations...")
+            explanations = self.explainer.explain_prediction(
+                ratios=augmented_ratios,
+                risk_score=risk_prediction.get("risk_score", 0)
+            )
 
             # ── Final credit decision (unified engine-level + CAF) ─────────────
             unified_decision = None
@@ -310,15 +337,6 @@ class AIPipelineEngine:
                     reconciliation=reconciliation,
                 )
 
-            mca_res = self.mca_analyzer.analyze(
-                company_name,
-                cin=entity_res.get("cin"),
-                pan=entity_res.get("pan"),
-                gstin=entity_res.get("gstin"),
-                document_path=document_path,
-                entity_resolution=entity_res,
-                tavily_client=self.research_agent.tavily_client,
-            )
             litigation_res = self.litigation_analyzer.analyze(
                 company_name,
                 directors=entity_res.get("directors"),
@@ -344,6 +362,9 @@ class AIPipelineEngine:
                 d_msg = f"Director screening alert ({dc.get('director_name')}): {dc.get('title') or dc.get('forum')}"
                 if d_msg not in warning_res:
                     warning_res.append(d_msg)
+            for tflag in triangulation_res.get("flags") or []:
+                if tflag not in warning_res:
+                    warning_res.append(tflag)
             stress_res = self.stress_testing.simulate(financial_data, affordability=affordability)
             monitor_res = self.early_monitor.monitor(
                 company_name,
@@ -371,6 +392,7 @@ class AIPipelineEngine:
                     entity_resolution=entity_res,
                     mca_filings=mca_res,
                     litigation_intelligence=litigation_res,
+                    triangulation=triangulation_res,
                 )
             except Exception as cam_err:
                 logger.warning(f"CAM failed ({cam_err}) — using local fallback.")
@@ -441,6 +463,7 @@ class AIPipelineEngine:
                 "stress_testing": stress_res,
                 "corporate_network": network_res,
                 "monitoring_alert": monitor_res,
+                "triangulation": triangulation_res,
             }
 
             prog.complete(request_id)
