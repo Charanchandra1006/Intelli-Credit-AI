@@ -612,25 +612,55 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                       : "emerald"
               }
             />
+            {research.director_screening && (research.director_screening.screened_count ?? 0) > 0 && (
+              <div
+                className={`border rounded-xl p-3 text-xs ${
+                  (research.director_screening.flagged_directors?.length ?? 0) > 0
+                    ? "bg-red-50 border-red-200 text-red-800"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                }`}
+              >
+                <p className="font-bold">
+                  Director Screening ({research.director_screening.screened_count} key directors checked)
+                </p>
+                {(research.director_screening.flagged_directors?.length ?? 0) > 0 ? (
+                  <p className="mt-0.5">
+                    Adverse/legal hits matched for:{" "}
+                    {research.director_screening.flagged_directors!.join(", ")}
+                  </p>
+                ) : (
+                  <p className="mt-0.5">
+                    No disambiguated tribunal, SEBI, or adverse legal hits found for screened directors.
+                  </p>
+                )}
+              </div>
+            )}
             {research.news_articles && research.news_articles.length > 0 && (
               <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-2">
                 <p className="text-xs font-bold text-slate-600 mb-1">
-                  Web Intelligence Sources
+                  Web Intelligence & Tribunal Sources
                 </p>
-                {research.news_articles.slice(0, 4).map((art, idx) => (
+                {research.news_articles.slice(0, 5).map((art, idx) => (
                   <div key={idx} className="text-xs border-b border-slate-100 pb-2 last:border-0 last:pb-0">
-                    {art.url ? (
-                      <a
-                        href={art.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold text-indigo-600 hover:underline block truncate"
-                      >
-                        {art.title || art.url}
-                      </a>
-                    ) : (
-                      <p className="font-semibold text-slate-700">{art.title || "Source"}</p>
-                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      {art.url ? (
+                        <a
+                          href={art.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-indigo-600 hover:underline block truncate"
+                        >
+                          {art.title || art.url}
+                        </a>
+                      ) : (
+                        <p className="font-semibold text-slate-700">{art.title || "Source"}</p>
+                      )}
+                      {(art.forum || art.category) && (
+                        <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                          {art.forum || art.category}
+                        </span>
+                      )}
+                    </div>
                     {art.published_date && (
                       <span className="text-[10px] text-slate-400">{art.published_date}</span>
                     )}
@@ -929,35 +959,133 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
               icon={<Users className="w-4 h-4" />}
             >
               <div className="space-y-2">
-                {mgmt.slice(0, 10).map((m, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-50"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-7 h-7 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-xs font-bold">
-                        {m.name?.[0] ?? "?"}
+                {mgmt.slice(0, 10).map((m, i) => {
+                  const isFlagged = research.director_screening?.flagged_directors?.includes(m.name);
+                  const isClean = research.director_screening?.clean_directors?.includes(m.name);
+                  return (
+                    <div
+                      key={i}
+                      className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-50"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-7 h-7 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-xs font-bold">
+                          {m.name?.[0] ?? "?"}
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-800">
+                            {m.name}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {m.designation}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-xs font-semibold text-slate-800">
-                          {m.name}
-                        </p>
-                        <p className="text-[10px] text-slate-400">
-                          {m.designation}
-                        </p>
+                      <div className="flex items-center gap-1.5">
+                        {isFlagged && (
+                          <span className="text-[10px] font-semibold bg-red-100 text-red-700 px-2 py-0.5 rounded">
+                            Flagged
+                          </span>
+                        )}
+                        {!isFlagged && isClean && (
+                          <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">
+                            Screened Clean
+                          </span>
+                        )}
+                        {m.din && (
+                          <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
+                            DIN {m.din}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    {m.din && (
-                      <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
-                        DIN {m.din}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </SectionCard>
           )}
         </div>
+      )}
+
+      {/* ── MCA Registry & Statutory Governance Disclosures ────────────────── */}
+      {data.mca_filings?.available && (
+        <SectionCard
+          title="MCA Registry & Statutory Governance Disclosures"
+          icon={<ShieldCheck className="w-4 h-4" />}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
+            <MetricCard
+              label="Auditor Opinion"
+              value={data.mca_filings.auditor_opinion || "N/A"}
+              color={
+                data.mca_filings.auditor_opinion?.includes("Qualified") ||
+                data.mca_filings.auditor_opinion?.includes("Adverse")
+                  ? "red"
+                  : "emerald"
+              }
+            />
+            <MetricCard
+              label="Going Concern"
+              value={data.mca_filings.going_concern_uncertainty ? "UNCERTAINTY" : "CLEAR"}
+              color={data.mca_filings.going_concern_uncertainty ? "red" : "emerald"}
+            />
+            <MetricCard
+              label="CARO Loan Default"
+              value={data.mca_filings.caro_default_reported ? "REPORTED" : "NONE"}
+              color={data.mca_filings.caro_default_reported ? "red" : "emerald"}
+            />
+            <MetricCard
+              label="Charges Disclosed"
+              value={data.mca_filings.registered_charges_disclosed ? "YES" : "NO"}
+              color="indigo"
+            />
+          </div>
+          {data.mca_filings.cin_decoded && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50 border border-slate-100 rounded-xl p-3 text-xs mb-4">
+              <div>
+                <p className="text-[10px] text-slate-400">Listing</p>
+                <p className="font-semibold text-slate-700">{data.mca_filings.cin_decoded.listing_status}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">Category</p>
+                <p className="font-semibold text-slate-700">{data.mca_filings.cin_decoded.company_category}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">RoC State</p>
+                <p className="font-semibold text-slate-700">{data.mca_filings.cin_decoded.roc_state}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">NIC Code</p>
+                <p className="font-semibold text-slate-700">{data.mca_filings.cin_decoded.nic_code}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">Contingent Mentions</p>
+                <p className="font-semibold text-slate-700">{data.mca_filings.contingent_liabilities_mentioned ?? 0} page(s)</p>
+              </div>
+            </div>
+          )}
+          {data.mca_filings.governance_flags && data.mca_filings.governance_flags.length > 0 && (
+            <div className="bg-red-50 border border-red-100 rounded-xl p-3 mb-3 space-y-1">
+              {data.mca_filings.governance_flags.map((f, idx) => (
+                <p key={idx} className="text-xs text-red-700 font-medium">
+                  • {f}
+                </p>
+              ))}
+            </div>
+          )}
+          {data.mca_filings.public_registry_sources && data.mca_filings.public_registry_sources.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold text-slate-500">Public Registry Cross-References</p>
+              {data.mca_filings.public_registry_sources.map((src, idx) => (
+                <div key={idx} className="text-xs bg-slate-50 rounded-lg p-2 border border-slate-100">
+                  <a href={src.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-600 hover:underline">
+                    [{src.registry}] {src.title || src.url}
+                  </a>
+                  <p className="text-slate-500 line-clamp-2 mt-0.5">{src.snippet}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
       )}
 
       {/* ── S7: Credit Appraisal Memorandum ──────────────────────────────────── */}

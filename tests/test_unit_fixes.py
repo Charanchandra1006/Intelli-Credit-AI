@@ -345,5 +345,143 @@ def test_phase2_entity_resolution_validators_and_kinara_regex():
     assert res["resolution_confidence"] >= 0.9
 
 
+def test_phase3_mca_cin_decoding_and_kinara_pdf_disclosures():
+    from external_data.mca_analyzer import MCAAnalyzer, decode_cin, _has_affirmative_issue
+
+    decoded = decode_cin("U74899KA1996PTC068587")
+    assert decoded is not None
+    assert decoded["listing_status"] == "Unlisted"
+    assert decoded["roc_state"] == "Karnataka"
+    assert decoded["incorporation_year"] == 1996
+    assert decoded["company_category"] == "Private Limited Company"
+    assert decoded["nic_code"] == "74899"
+
+    assert _has_affirmative_issue(
+        "we state that no material uncertainty exists related to going concern.",
+        [r"material uncertainty\s+(?:exists\s+)?(?:related\s+to\s+)?going concern"],
+        [r"\bno\s+material\s+uncertainty\b"],
+    ) is False
+    assert _has_affirmative_issue(
+        "a material uncertainty exists related to going concern of the company.",
+        [r"material uncertainty\s+(?:exists\s+)?(?:related\s+to\s+)?going concern"],
+        [r"\bno\s+material\s+uncertainty\b"],
+    ) is True
+
+    kinara_pdf = os.path.join(PROJECT_ROOT, "sample_docs", "fy24-annual-report-kinara-capital.pdf")
+    mca = MCAAnalyzer().analyze("Kinara Capital", cin="U74899KA1996PTC068587", document_path=kinara_pdf)
+    assert mca["available"] is True
+    assert mca["cin_decoded"]["incorporation_year"] == 1996
+    assert mca["going_concern_uncertainty"] is False
+    assert mca["caro_default_reported"] is False
+
+
+def test_phase3_director_screening_litigation_and_person_persistence(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import db.database as db_mod
+    import db.repository as repo_mod
+    from db.models import Finding, Person
+    from research_agent.research_engine import ResearchEngine
+    from external_data.litigation_analyzer import LitigationAnalyzer
+
+    class _FakeTavily:
+        def search(self, query, search_depth="basic", max_results=3):
+            if "NCLT OR DRT" in query:
+                return {"results": [{
+                    "title": "NCLT Mumbai admits petition against Acme Infra",
+                    "url": "https://ecourts.example/nclt-acme",
+                    "published_date": "2026-02-01",
+                    "content": "NCLT initiated insolvency hearing involving Acme Infra CIN L45200MH2010PLC123456.",
+                }]}
+            if "Rajesh Sharma" in query:
+                return {"results": [
+                    {
+                        "title": "SEBI order against Rajesh Sharma (DIN 01234567)",
+                        "url": "https://sebi.example/order-01234567",
+                        "published_date": "2026-01-15",
+                        "content": "SEBI barred Rajesh Sharma holding DIN 01234567 of Acme Infra for disclosure lapse.",
+                    },
+                    {
+                        "title": "Rajesh Sharma wins local bakery award",
+                        "url": "https://news.example/unrelated",
+                        "published_date": "2026-01-10",
+                        "content": "Rajesh Sharma of Unrelated Bakery opened a new outlet.",
+                    },
+                ]}
+            return {"results": []}
+
+    re_engine = ResearchEngine.__new__(ResearchEngine)
+    re_engine.tavily_client = _FakeTavily()
+    re_engine.deberta_classifier = None
+    re_engine.finbert_analyzer = None
+
+    intel = re_engine.investigate_company(
+        "Acme Infra Ltd",
+        cin="L45200MH2010PLC123456",
+        directors=[{"name": "Rajesh Sharma", "din": "01234567", "designation": "Managing Director"}],
+    )["external_intelligence"]
+
+    assert intel["research_available"] is True
+    assert len(intel["news_articles"]) == 2  # Unrelated Rajesh Sharma collision filtered out
+    assert intel["director_screening"]["flagged_directors"] == ["Rajesh Sharma"]
+    assert intel["tribunal_and_regulatory_hits"][0]["forum"] == "NCLT"
+
+    lit = LitigationAnalyzer().analyze(
+        "Acme Infra Ltd",
+        directors=[{"name": "Rajesh Sharma", "din": "01234567"}],
+        external_intelligence=intel,
+        retrieved_chunks=[{"chunk_text": "Note 24: Pending arbitration proceedings before tribunal.", "page_number": 42}],
+    )
+    assert lit["litigation_risk"] == "HIGH"
+    assert len(lit["company_cases"]) == 1
+    assert len(lit["director_cases"]) == 1
+    assert lit["pdf_disclosures"] == 1
+
+    # Verify person-linked finding persistence in DB
+    test_db = tmp_path / "test_phase3.db"
+    test_engine = create_engine(f"sqlite:///{test_db}", connect_args={"check_same_thread": False})
+    TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    monkeypatch.setattr(db_mod, "engine", test_engine)
+    monkeypatch.setattr(db_mod, "SessionLocal", TestSession)
+    monkeypatch.setattr(repo_mod, "UPLOAD_STORE_DIR", str(tmp_path / "uploads"))
+    db_mod.init_db()
+
+    pdf_file = tmp_path / "sample.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4 sample")
+
+    saved = repo_mod.persist_analysis_run(
+        request_id="phase3person01",
+        company_name="Acme Infra Ltd",
+        mode="pdf",
+        pdf_path=str(pdf_file),
+        pdf_filename="sample.pdf",
+        result={
+            "entity_resolution": {
+                "cin": "L45200MH2010PLC123456",
+                "directors": [{"name": "Rajesh Sharma", "din": "01234567", "designation": "Managing Director"}],
+            },
+            "financial_data": {"revenue": 1000},
+            "research_results": {
+                "research_available": True,
+                "negative_news": 1,
+                "news_articles": intel["news_articles"],
+            },
+            "risk_score": 65,
+            "credit_rating": "BB",
+            "default_probability": 0.15,
+            "fraud_risk": "low",
+            "final_credit_decision": "CONDITIONAL_APPROVAL",
+        },
+    )
+    assert saved["application_id"] >= 1
+    with db_mod.get_db() as db:
+        person = db.query(Person).filter(Person.din == "01234567").first()
+        assert person is not None
+        p_finding = db.query(Finding).filter(Finding.entity_type == "person", Finding.entity_id == person.id).first()
+        assert p_finding is not None
+        assert p_finding.category == "director_adverse"
+
+
+
 
 

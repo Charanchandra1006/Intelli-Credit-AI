@@ -41,7 +41,21 @@ export type ResearchResults = {
     url: string;
     published_date?: string;
     snippet: string;
+    forum?: string | null;
+    category?: string;
+    severity?: string;
+    entity_type?: string;
+    entity_name?: string;
   }[];
+  tribunal_and_regulatory_hits?: any[];
+  rating_agency_mentions?: any[];
+  director_screening?: {
+    screened_count?: number;
+    screened_directors?: string[];
+    flagged_directors?: string[];
+    clean_directors?: string[];
+    director_findings?: any[];
+  };
   aggregate_legal_risk_score: number | null;
   active_litigation_detected: boolean;
 };
@@ -148,8 +162,42 @@ export type CreditAnalysisResult = {
   gst_analysis?: any;
   bank_statement_analysis?: any;
   due_diligence_insights?: any;
-  mca_filings?: any;
-  litigation_intelligence?: any;
+  mca_filings?: {
+    available?: boolean;
+    status?: string;
+    cin_decoded?: {
+      cin: string;
+      listing_status: string;
+      nic_code: string;
+      roc_state: string;
+      incorporation_year: number;
+      company_category: string;
+      roc_registration_no: string;
+    } | null;
+    auditor_opinion?: string | null;
+    going_concern_uncertainty?: boolean;
+    caro_default_reported?: boolean;
+    registered_charges_disclosed?: boolean;
+    contingent_liabilities_mentioned?: number;
+    governance_flags?: string[];
+    public_registry_sources?: {
+      registry: string;
+      title: string;
+      url: string;
+      published_date?: string;
+      snippet: string;
+    }[];
+  };
+  litigation_intelligence?: {
+    available?: boolean;
+    litigation_cases?: number;
+    pdf_disclosures?: number;
+    litigation_risk?: string;
+    company_cases?: any[];
+    regulatory_actions?: any[];
+    director_cases?: any[];
+    pdf_disclosure_excerpts?: any[];
+  };
   shareholding_pattern?: any;
   circular_trading?: any;
   early_warning_signals?: string[];
