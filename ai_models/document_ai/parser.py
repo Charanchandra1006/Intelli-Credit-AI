@@ -419,7 +419,7 @@ CRITICAL RULES:
    - "interest_expense": Finance Costs / Interest Expense
    - "ebitda": EBITDA or Operating Profit before Depreciation & Finance Costs (or PBT + Finance Costs + Depreciation)
    - "total_assets": Total Assets
-   - "total_liabilities": Total Liabilities (non-current + current liabilities, EXCLUDING equity)
+   - "total_liabilities": Total Liabilities = Total Non-Current Liabilities + Total Current Liabilities (or Total Equity & Liabilities MINUS Total Equity; NEVER output Non-Current Liabilities alone)
    - "current_assets": Total Current Assets (if classified BS; else 0)
    - "current_liabilities": Total Current Liabilities (if classified BS; else 0)
    - "inventory": Inventories (if disclosed; else 0)
@@ -611,6 +611,21 @@ Document text:
                 if isinstance(v, (int, float)) and v != 0:
                     data[field] = v * 100_000
             logger.info(f"Corrected values: {data}")
+
+        # Ind-AS Schedule III fix: if non-current liabilities alone was put in total_liabilities
+        # (< current_liabilities), combine non-current + current when closer to Total Assets - Equity.
+        assets = float(data.get("total_assets") or 0)
+        liab = float(data.get("total_liabilities") or 0)
+        curr_liab = float(data.get("current_liabilities") or 0)
+        eq = float(data.get("equity") or 0)
+        if assets > 0 and eq > 0 and curr_liab > 0 and 0 < liab < curr_liab:
+            combined = liab + curr_liab
+            if abs(assets - (combined + eq)) < abs(assets - (liab + eq)):
+                logger.warning(
+                    f"total_liabilities ({liab:,.0f}) < current_liabilities ({curr_liab:,.0f}); "
+                    f"combining non-current + current = {combined:,.0f}."
+                )
+                data["total_liabilities"] = combined
 
         debt = data.get("total_debt", 0)
         if debt == 0:

@@ -292,11 +292,11 @@ class ResearchEngine:
             if neg_score > 0.5:
                 negative_news_count += 1
 
-            is_adverse_director = art.get("entity_type") == "person" and (
-                lit_detected
-                or neg_score > 0.45
-                or any(k in hay for k in ("disqualified", "fraud", "arrest", "penalty", "default", "sebi", "nclt", "lawsuit", "court"))
-            )
+            adverse_dir_kw = bool(re.search(
+                r"\b(disqualified|fraud|arrest|arrested|penalty|defaulter|defaulted|sebi|nclt|nclat|drt|sfio|lawsuit|prosecution|prosecuted|convicted|insolvency|show cause|chargesheet|indicted|money laundering)\b",
+                hay,
+            ))
+            is_adverse_director = art.get("entity_type") == "person" and (lit_detected or adverse_dir_kw)
             if is_adverse_director:
                 category = "director_adverse"
             elif art.get("query_kind") == "director":

@@ -588,6 +588,51 @@ def test_phase5_repayment_behaviour_and_review_flow():
     assert stressed_res["repayment_discipline"] == "STRESSED"
 
 
+def test_e2e_regressions_indas_liabilities_and_director_profile_guard():
+    from research_agent.research_engine import ResearchEngine
+
+    # 1. Ind-AS Schedule III: non-current liabilities mistakenly put in total_liabilities
+    parser = DocumentParser()
+    indas_data = {
+        "revenue": 494_900_000,
+        "total_assets": 4_932_800_000,
+        "equity": 4_178_800_000,
+        "total_liabilities": 75_400_000,
+        "current_liabilities": 587_700_000,
+        "total_debt": 0,
+    }
+    parser.validate_financial_data(indas_data)
+    assert indas_data["total_liabilities"] == pytest.approx(663_100_000)
+
+    # 2. Neutral executive compensation bio does NOT trigger flagged_directors
+    class _FakeFinbert:
+        def analyze_sentiment(self, _text):
+            return {"financial_sentiment": {"negative": 0.65, "positive": 0.1, "neutral": 0.25}}
+
+    class _FakeTavilyProfile:
+        def search(self, query, search_depth="basic", max_results=3):
+            if "Vipin" in query:
+                return {"results": [{
+                    "title": "Reliance Industrial Infrastructure Company Profile",
+                    "url": "https://finance.yahoo.com/quote/RIIL.NS/profile",
+                    "content": "Mr. Vipin Chandra Sati Whole-time Director total pay 9,800,000 Reliance Industrial Infrastructure.",
+                }]}
+            return {"results": []}
+
+    re_engine = ResearchEngine.__new__(ResearchEngine)
+    re_engine.tavily_client = _FakeTavilyProfile()
+    re_engine.deberta_classifier = None
+    re_engine.finbert_analyzer = _FakeFinbert()
+
+    intel = re_engine.investigate_company(
+        "Reliance Industrial Infrastructure Limited",
+        directors=[{"name": "Vipin Chandra Sati", "designation": "Executive Director"}],
+    )["external_intelligence"]
+    assert intel["director_screening"]["flagged_directors"] == []
+    assert intel["director_screening"]["clean_directors"] == ["Vipin Chandra Sati"]
+
+
+
 
 
 
