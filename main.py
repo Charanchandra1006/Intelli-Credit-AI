@@ -18,6 +18,7 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 import re
 import uuid
 import time
+from contextlib import asynccontextmanager
 from typing import Dict, Any, Optional
 from utils.structured_inputs import parse_gst_bytes, parse_bank_bytes
 
@@ -31,7 +32,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from api_interface import run_credit_analysis
-from db.database import init_db, IS_SQLITE
+from db.database import init_db
 from db.repository import (
     persist_analysis_run,
     list_applications,
@@ -40,8 +41,6 @@ from db.repository import (
 )
 import utils.progress as prog
 from utils.logger import get_logger
-
-init_db()
 
 logger = get_logger(__name__)
 
@@ -61,12 +60,19 @@ async def verify_api_key(api_key: str = Security(API_KEY_HEADER)):
         )
 # ─────────────────────────────────────────────────────────────────────────────
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="Intelli-Credit AI Engine",
     description="Production-grade AI Credit Risk Analysis Engine for corporate loan appraisals.",
     version="3.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -97,7 +103,7 @@ async def health():
         "status": "ok",
         "version": "3.0.0",
         "auth_enabled": AUTH_ENABLED,
-        "database": "sqlite" if IS_SQLITE else "postgresql",
+        "database": "neondb",
     }
 
 

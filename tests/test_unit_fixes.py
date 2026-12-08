@@ -239,12 +239,22 @@ def test_phase0_hardening_ratios_research_dscr_and_upload_validation():
     assert "%PDF" in bad.json()["detail"]
 
 
-def test_phase1_sqlite_persistence_and_history_endpoints(tmp_path, monkeypatch):
+def test_phase1_db_persistence_and_history_endpoints(tmp_path, monkeypatch):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     import db.database as db_mod
     import db.repository as repo_mod
     import main
+
+    # Strict NeonDB validation: rejects empty or sqlite URLs, normalizes postgres://
+    monkeypatch.setenv("DATABASE_URL", "")
+    with pytest.raises(RuntimeError):
+        db_mod.get_database_url()
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///local.db")
+    with pytest.raises(RuntimeError):
+        db_mod.get_database_url()
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require")
+    assert db_mod.get_database_url().startswith("postgresql+psycopg://")
 
     test_db = tmp_path / "test_phase1.db"
     test_engine = create_engine(f"sqlite:///{test_db}", connect_args={"check_same_thread": False})
@@ -254,11 +264,6 @@ def test_phase1_sqlite_persistence_and_history_endpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(db_mod, "SessionLocal", TestSession)
     monkeypatch.setattr(repo_mod, "UPLOAD_STORE_DIR", str(tmp_path / "uploads"))
     db_mod.init_db()
-
-    # Check Postgres URL normalization without connecting
-    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require")
-    assert db_mod.get_database_url().startswith("postgresql+psycopg://")
-    monkeypatch.delenv("DATABASE_URL", raising=False)
 
     mock_pipeline_out = {
         "financial_data": {"revenue": 500_000_000, "net_profit": 50_000_000, "total_debt": 100_000_000, "equity": 300_000_000, "revenue_prior_year": 420_000_000},
