@@ -11,9 +11,9 @@ Step  5 — RAG chunking + context retrieval (legal / industry / management)
 Step  6 — FinBERT sentiment analysis
 Step  7 — Deep web intelligence (Tavily + DeBERTa)
 Step  8 — Corporate graph analysis
-Step  9 — XGBoost-style credit risk scoring (AAA–D)
-Step 10 — Fraud anomaly detection (rules + pattern matching)
-Step 11 — SHAP risk factor explainability
+Step  9 — Rule-based credit risk scorecard (AAA–D)
+Step 10 — Rule-based fraud/anomaly detection
+Step 11 — Rule-based risk factor explainability
 Step 12 — Gemini CAM generation (9-section bank-grade memo)
 """
 import logging
@@ -150,7 +150,12 @@ class AIPipelineEngine:
             logger.info("STEP 4: Computing financial ratios...")
             financial_ratios_pkg = self.ratio_engine.compute_ratios({"financial_data": financial_data})
             ratios = financial_ratios_pkg.get("financial_ratios", {})
-            logger.info(f"STEP 4 ratios: D/E={ratios.get('debt_to_equity'):.2f}  PM={ratios.get('profit_margin'):.2%}")
+            de_val = ratios.get("debt_to_equity")
+            pm_val = ratios.get("profit_margin")
+            logger.info(
+                f"STEP 4 ratios: D/E={f'{de_val:.2f}' if de_val is not None else 'N/A'}  "
+                f"PM={f'{pm_val:.2%}' if pm_val is not None else 'N/A'}"
+            )
 
             financial_trends = self.trend_analyzer.analyze_trends(
                 document_path, {"financial_data": financial_data}
@@ -173,9 +178,19 @@ class AIPipelineEngine:
             # ── STEP 6: FinBERT Sentiment ──────────────────────────────────────
             prog.update(request_id, 6)
             context_text = " ".join([c.get("chunk_text", "")[:200] for c in retrieved_chunks[:5]])
-            if not context_text.strip():
-                context_text = f"{company_name} financial performance"
-            financial_sentiment = self.finbert.analyze_sentiment(context_text)
+            if not context_text.strip() and chunks:
+                # Fall back to real narrative chunks from the PDF instead of a 4-word placeholder
+                narrative = [
+                    c.get("chunk_text", "")[:300]
+                    for c in chunks
+                    if any(k in c.get("chunk_text", "").lower() for k in ("management discussion", "directors", "outlook", "performance", "risk"))
+                ]
+                context_text = " ".join((narrative or [c.get("chunk_text", "")[:300] for c in chunks])[:4])
+            financial_sentiment = (
+                self.finbert.analyze_sentiment(context_text)
+                if context_text.strip()
+                else {"financial_sentiment": {"positive": 0.0, "negative": 0.0, "neutral": 1.0}}
+            )
 
             # ── STEP 7: Deep Web Intelligence ─────────────────────────────────
             prog.update(request_id, 7)
@@ -255,8 +270,8 @@ class AIPipelineEngine:
             if circular_res.get("available") and circular_res.get("circular_trading_risk") == "HIGH":
                 adj += 10
             if adj != 0:
-                adjusted_score = int(min(max(risk_prediction["risk_score"] + adj, 0), 100))
-                risk_prediction["risk_score"] = adjusted_score
+                remapped = self.risk_model.assign_rating_and_pd(risk_prediction["risk_score"] + adj)
+                risk_prediction.update(remapped)
 
             # ── Final credit decision (unified engine-level + CAF) ─────────────
             unified_decision = None
@@ -326,11 +341,8 @@ class AIPipelineEngine:
                 cam_output = {"cam_report": "CAM generation failed. Please retry."}
 
             # ── Assemble Response ──────────────────────────────────────────────
-            legal_risk_score = (
-                0.8 if external_intell.get("sector_risk") == "high"
-                else 0.5 if external_intell.get("sector_risk") == "moderate"
-                else 0.25
-            )
+            research_available = bool(external_intell.get("research_available", False))
+            legal_risk_score = external_intell.get("aggregate_legal_risk_score") if research_available else None
 
             result = {
                 # Financial extraction
@@ -339,14 +351,16 @@ class AIPipelineEngine:
                 # Sentiment + research
                 "financial_sentiment": financial_sentiment.get("financial_sentiment", {}),
                 "research_results": {
+                    "research_available":       research_available,
                     "negative_news":            external_intell.get("negative_news_count", 0),
                     "litigation_cases":         external_intell.get("litigation_cases", 0),
-                    "sector_outlook":           external_intell.get("sector_risk", "Unknown"),
+                    "sector_outlook":           external_intell.get("sector_risk", "unknown"),
                     "retrieved_news":           external_intell.get("top_news_sources", []),
-                    "aggregate_legal_risk_score": round(legal_risk_score, 2),
+                    "news_articles":            external_intell.get("news_articles", []),
+                    "aggregate_legal_risk_score": round(float(legal_risk_score), 3) if legal_risk_score is not None else None,
                     "active_litigation_detected": external_intell.get("litigation_cases", 0) > 0,
                 },
-                "legal_risk_score": round(legal_risk_score, 2),
+                "legal_risk_score": round(float(legal_risk_score), 3) if legal_risk_score is not None else 0.0,
                 # Risk scoring
                 "risk_score":          risk_prediction["risk_score"],
                 "default_probability": risk_prediction["default_probability"],

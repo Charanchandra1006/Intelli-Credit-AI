@@ -1,7 +1,7 @@
 """
-CreditRiskModel (XGBoost-style deterministic scoring) — Step 9
-Inputs: financial ratios, affordability metrics (DSCR/LTV/D-EBITDA),
-        external intelligence, corporate graph, reconciliation flags.
+CreditRiskModel (Rule-Based Credit Scorecard v1) — Step 9
+Note: Not a trained XGBoost model; deterministic scorecard from extracted ratios,
+affordability metrics, external intelligence, corporate graph, and reconciliation flags.
 Output: risk_score (0–100), credit_rating (AAA–D), default_probability.
 """
 import logging
@@ -25,7 +25,24 @@ RATING_BANDS = [
 class CreditRiskModel:
 
     def __init__(self):
-        logger.info("Initializing Credit Risk Model (XGBoost deterministic layer)...")
+        logger.info("Initializing Credit Risk Scorecard (Rule-Based v1)...")
+
+    @staticmethod
+    def assign_rating_and_pd(risk_score: int) -> Dict[str, Any]:
+        """Map clamped risk_score (0–100) to credit_rating (AAA–D) and default_probability."""
+        clamped = int(min(max(risk_score, 0), 100))
+        rating = "D"
+        default_prob = round(clamped * 0.005, 4)
+        for ceiling, band_rating, base_rate in RATING_BANDS:
+            if clamped < ceiling:
+                rating = band_rating
+                default_prob = round(clamped * base_rate, 4)
+                break
+        return {
+            "risk_score": clamped,
+            "credit_rating": rating,
+            "default_probability": default_prob,
+        }
 
     def predict_risk(
         self,
@@ -47,17 +64,19 @@ class CreditRiskModel:
         score = 40  # neutral baseline
 
         # ── 1. LEVERAGE ──────────────────────────────────────────────────────
-        d2e = float(ratios.get("debt_to_equity") or 0)
-        if d2e == 0:
-            score -= 18    # debt-free — strong positive
-        elif d2e <= 0.5:
-            score -= 8
-        elif d2e <= 1.5:
-            score += 0     # neutral
-        elif d2e <= 3.0:
-            score += 10
-        else:
-            score += 20
+        raw_d2e = ratios.get("debt_to_equity")
+        if raw_d2e is not None:
+            d2e = float(raw_d2e)
+            if d2e == 0:
+                score -= 18    # debt-free — strong positive
+            elif d2e <= 0.5:
+                score -= 8
+            elif d2e <= 1.5:
+                score += 0     # neutral
+            elif d2e <= 3.0:
+                score += 10
+            else:
+                score += 20
 
         # ── 2. PROFITABILITY ─────────────────────────────────────────────────
         pm = float(ratios.get("profit_margin") or 0)
@@ -92,11 +111,13 @@ class CreditRiskModel:
                 score -= 8
 
         # ── 5. EBITDA MARGIN ─────────────────────────────────────────────────
-        em = float(ratios.get("ebitda_margin") or 0)
-        if em > 0.30:
-            score -= 5
-        elif em < 0.05:
-            score += 8
+        raw_em = ratios.get("ebitda_margin")
+        if raw_em is not None:
+            em = float(raw_em)
+            if em > 0.30:
+                score -= 5
+            elif em < 0.05:
+                score += 8
 
         # ── 6. DSCR (if CAF mode) ────────────────────────────────────────────
         dscr = float(ratios.get("dscr") or 0)
@@ -137,31 +158,32 @@ class CreditRiskModel:
         elif recon == "MEDIUM":
             score += 5
 
-        # ── 10. EXTERNAL INTELLIGENCE ────────────────────────────────────────
-        sector_risk  = str(intelligence.get("sector_risk") or "low").lower()
-        reputation   = float(intelligence.get("reputation_score") or 100)
-        litigation   = int(intelligence.get("litigation_cases") or 0)
-        neg_news     = int(intelligence.get("negative_news_count") or 0)
+        # ── 10. EXTERNAL INTELLIGENCE (only when live web research succeeded) ─
+        if intelligence.get("research_available", True) and intelligence.get("status") != "unavailable":
+            sector_risk  = str(intelligence.get("sector_risk") or "low").lower()
+            reputation   = float(intelligence.get("reputation_score") if intelligence.get("reputation_score") is not None else 100)
+            litigation   = int(intelligence.get("litigation_cases") or 0)
+            neg_news     = int(intelligence.get("negative_news_count") or 0)
 
-        if sector_risk == "high":
-            score += 10
-        elif sector_risk == "moderate":
-            score += 5
+            if sector_risk == "high":
+                score += 10
+            elif sector_risk == "moderate":
+                score += 5
 
-        if reputation < 60:
-            score += 10
-        elif reputation > 85:
-            score -= 3
+            if reputation < 60:
+                score += 10
+            elif reputation > 85:
+                score -= 3
 
-        if litigation > 3:
-            score += 12
-        elif litigation > 0:
-            score += 6
+            if litigation > 3:
+                score += 12
+            elif litigation > 0:
+                score += 6
 
-        if neg_news > 10:
-            score += 8
-        elif neg_news > 5:
-            score += 4
+            if neg_news > 10:
+                score += 8
+            elif neg_news > 5:
+                score += 4
 
         # ── 11. CORPORATE GRAPH ──────────────────────────────────────────────
         director_flags = int(graph.get("director_risk_flags") or 0)
@@ -171,21 +193,9 @@ class CreditRiskModel:
         if related_party > 3:
             score += 5
 
-        # Clamp 0–100
-        risk_score = int(min(max(score, 0), 100))
-
-        # Map to rating
-        rating = "D"
-        default_prob = round(risk_score * 0.005, 4)
-        for ceiling, band_rating, base_rate in RATING_BANDS:
-            if risk_score < ceiling:
-                rating = band_rating
-                default_prob = round(risk_score * base_rate, 4)
-                break
-
-        logger.info(f"Risk score={risk_score}  rating={rating}  default_prob={default_prob}")
-        return {
-            "risk_score":          risk_score,
-            "default_probability": default_prob,
-            "credit_rating":       rating,
-        }
+        mapped = self.assign_rating_and_pd(score)
+        logger.info(
+            f"Risk score={mapped['risk_score']}  rating={mapped['credit_rating']}  "
+            f"default_prob={mapped['default_probability']}"
+        )
+        return mapped

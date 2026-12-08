@@ -1,7 +1,6 @@
 """
-FraudDetectionEngine (Rule-based + RandomForest-style) — Step 10
-Detects anomalous patterns in extracted financial data and CAF reconciliation.
-Deterministic rule-based engine. No synthetic fraud flags.
+FraudDetectionEngine (Rule-Based Anomaly Detector) — Step 10
+Note: Not a trained Random Forest model; deterministic rule engine for financial anomalies.
 
 Rules checked:
   R1  Net profit > Revenue          (accounting impossibility)

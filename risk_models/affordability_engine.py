@@ -121,10 +121,11 @@ class AffordabilityEngine:
         ebitda         = float(pdf_financials.get("ebitda") or 0)
         net_profit     = float(pdf_financials.get("net_profit") or 0)
         if ebitda <= 0 and net_profit > 0:
-            ebitda = net_profit * 1.3  # consistent proxy when EBITDA is not separately itemized
-        existing_debt  = float(pdf_financials.get("total_debt") or 0)
+            ebitda = net_profit * 1.3  # proxy when EBITDA is not separately itemized
+        existing_debt     = float(pdf_financials.get("total_debt") or 0)
+        interest_expense  = float(pdf_financials.get("interest_expense") or 0)
 
-        # EMI
+        # EMI for requested loan
         monthly_rate = annual_rate / 100 / 12
         if monthly_rate > 0:
             emi = loan_amount * monthly_rate * math.pow(1 + monthly_rate, tenure_months) / \
@@ -132,9 +133,11 @@ class AffordabilityEngine:
         else:
             emi = loan_amount / tenure_months
 
-        annual_debt_service = emi * 12
+        new_loan_ads = emi * 12
+        existing_interest = interest_expense if interest_expense > 0 else (existing_debt * 0.09 if existing_debt > 0 else 0.0)
+        annual_debt_service = new_loan_ads + existing_interest
 
-        # DSCR
+        # DSCR (includes existing debt interest service alongside requested loan ADS)
         if annual_debt_service > 0 and ebitda > 0:
             dscr = ebitda / annual_debt_service
         else:
@@ -174,6 +177,8 @@ class AffordabilityEngine:
 
         return {
             "emi": round(emi, 2),
+            "new_loan_annual_debt_service": round(new_loan_ads, 2),
+            "existing_interest_service": round(existing_interest, 2),
             "annual_debt_service": round(annual_debt_service, 2),
             "dscr": round(dscr, 4),
             "dscr_status": dscr_status,
