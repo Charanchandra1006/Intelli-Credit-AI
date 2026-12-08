@@ -90,13 +90,16 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
         data = json.loads(text)
         if isinstance(data, dict):
             txs = data.get("transactions") if isinstance(data.get("transactions"), list) else []
-            if any(k in data for k in ("cheque_bounces", "unusual_withdrawals", "related_party_transfers", "total_credits")):
+            if any(k in data for k in ("cheque_bounces", "unusual_withdrawals", "related_party_transfers", "total_credits", "emi_payments")):
                 return {
                     "cheque_bounces": int(_to_float(data.get("cheque_bounces"))),
                     "unusual_withdrawals": int(_to_float(data.get("unusual_withdrawals"))),
                     "related_party_transfers": int(_to_float(data.get("related_party_transfers"))),
                     "total_credits": _to_float(data.get("total_credits") or data.get("credits")),
                     "total_debits": _to_float(data.get("total_debits") or data.get("debits")),
+                    "emi_payments": int(_to_float(data.get("emi_payments"))),
+                    "emi_bounces": int(_to_float(data.get("emi_bounces"))),
+                    "emi_outflow_total": _to_float(data.get("emi_outflow_total")),
                 }, txs
             rows = txs
         elif isinstance(data, list):
@@ -111,6 +114,9 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
         return {}, []
 
     bounces = 0
+    emi_bounces = 0
+    emi_payments = 0
+    emi_outflow_total = 0.0
     unusual_withdrawals = 0
     related_party = 0
     total_credits = 0.0
@@ -124,8 +130,15 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
         credit = _to_float(norm.get("credit") or norm.get("deposit") or norm.get("cr"))
         total_debits += debit
         total_credits += credit
-        if re.search(r'\b(bounce|bounced|dishonour|dishonor|return|returned|nsf|insufficient)\b', desc):
+        is_bounce = bool(re.search(r'\b(bounce|bounced|dishonour|dishonor|return|returned|nsf|insufficient)\b', desc))
+        is_emi = bool(re.search(r'\b(emi|nach|ecs|loan\s+repayment|installment|interest\s+debit)\b', desc))
+        if is_bounce:
             bounces += 1
+            if is_emi:
+                emi_bounces += 1
+        elif is_emi and debit > 0:
+            emi_payments += 1
+            emi_outflow_total += debit
         if re.search(r'\b(cash|atm|self)\b', desc) and debit >= 500_000:
             unusual_withdrawals += 1
         if re.search(r'\b(related\s+party|director|promoter|associate|sister\s+concern)\b', desc):
@@ -139,6 +152,9 @@ def parse_bank_bytes(raw: bytes, filename: str = "") -> Tuple[Dict[str, Any], Li
 
     return {
         "cheque_bounces": bounces,
+        "emi_bounces": emi_bounces,
+        "emi_payments": emi_payments,
+        "emi_outflow_total": round(emi_outflow_total, 2),
         "unusual_withdrawals": unusual_withdrawals,
         "related_party_transfers": related_party,
         "total_credits": round(total_credits, 2),
