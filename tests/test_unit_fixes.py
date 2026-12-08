@@ -319,4 +319,26 @@ def test_phase1_sqlite_persistence_and_history_endpoints(tmp_path, monkeypatch):
     assert client.get("/applications").json()["applications"][0]["decision"] == "CONDITIONAL APPROVAL"
 
 
+def test_phase2_entity_resolution_validators_and_kinara_regex():
+    from entity_resolution import validate_cin, validate_din, validate_pan, validate_gstin, EntityResolver
+
+    assert validate_cin("U74140KA2011PTC059210") == "U74140KA2011PTC059210"
+    assert validate_cin("BAD_CIN") is None
+    assert validate_din("03527549") == "03527549"
+    assert validate_din("123") is None
+    assert validate_pan("AABCK1234F") == "AABCK1234F"
+    assert validate_gstin("29AABCK1234F1Z5") == "29AABCK1234F1Z5"
+    assert validate_gstin("INVALID") is None
+
+    # Test real regex extraction against Kinara Capital PDF without burning Gemini quota
+    resolver = EntityResolver.__new__(EntityResolver)
+    resolver.client = None
+    kinara_pdf = os.path.join(PROJECT_ROOT, "sample_docs", "fy24-annual-report-kinara-capital.pdf")
+    res = resolver.resolve(kinara_pdf, "Kinara Capital")
+    assert res["cin"] is not None
+    assert validate_cin(res["cin"]) == res["cin"]
+    assert res["resolution_confidence"] >= 0.9
+
+
+
 

@@ -84,9 +84,28 @@ export type CreditDecision = {
 
 export type CompanyProfile = {
   company_name: string;
+  cin?: string | null;
+  pan?: string | null;
+  gstin?: string | null;
   industry: string;
   headquarters: string;
   year_of_incorporation: number | null;
+};
+
+export type EntityResolution = {
+  legal_name: string;
+  cin?: string | null;
+  pan?: string | null;
+  gstin?: string | null;
+  registered_office?: string | null;
+  industry?: string | null;
+  year_of_incorporation?: number | null;
+  directors?: { name: string; din?: string | null; designation?: string }[];
+  promoters?: { name: string; type?: string; din_or_cin?: string | null }[];
+  subsidiaries?: { name: string; cin?: string | null; relationship?: string }[];
+  auditors?: { name: string; firm_reg_no?: string | null }[];
+  resolution_confidence?: number;
+  search_anchor?: string;
 };
 
 export type CAFData = {
@@ -114,11 +133,12 @@ export type CreditAnalysisResult = {
   loan_recommendation?: string;
   final_credit_decision?: string;
   request_id?: string;
-  // CAF-enhanced fields
+  // CAF-enhanced & Entity Resolution fields
   caf_data?: CAFData;
+  entity_resolution?: EntityResolution;
   company_profile?: CompanyProfile;
   segments?: string[];
-  management?: { name: string; designation: string }[];
+  management?: { name: string; din?: string | null; designation: string }[];
   caf_risk_flags?: string[];
   reconciliation?: Reconciliation;
   affordability?: Affordability;

@@ -851,27 +851,30 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
         </SectionCard>
       )}
 
-      {/* ── Company Profile & Management (if CAF mode) ───────────────────────── */}
-      {(profile || segs.length > 0 || mgmt.length > 0) && (
+      {/* ── Company Profile, Identifiers & Management ──────────────────────── */}
+      {(profile || segs.length > 0 || mgmt.length > 0 || data.entity_resolution) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           {profile && (
             <SectionCard
-              title="Company Profile"
+              title="Company Profile & Identifiers"
               icon={<Building2 className="w-4 h-4" />}
             >
               <div className="space-y-2.5 text-sm">
                 {[
-                  ["Name", profile.company_name],
+                  ["Legal Name", data.entity_resolution?.legal_name || profile.company_name],
+                  ["CIN", data.entity_resolution?.cin || profile.cin || "—"],
+                  ["PAN", data.entity_resolution?.pan || profile.pan || "—"],
+                  ["GSTIN", data.entity_resolution?.gstin || profile.gstin || "—"],
                   ["Industry", profile.industry],
-                  ["Headquarters", profile.headquarters],
+                  ["Registered Office", profile.headquarters],
                   ["Year Established", profile.year_of_incorporation ?? "—"],
                 ].map(([k, v]) => (
                   <div
                     key={k}
-                    className="flex justify-between border-b border-slate-50 pb-2"
+                    className="flex justify-between gap-4 border-b border-slate-50 pb-2"
                   >
                     <span className="text-slate-400 font-medium">{k}</span>
-                    <span className="text-slate-700 font-semibold">{v}</span>
+                    <span className="text-slate-700 font-semibold text-right break-all">{v}</span>
                   </div>
                 ))}
               </div>
@@ -893,31 +896,62 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
                   </div>
                 </div>
               )}
+              {data.entity_resolution?.auditors && data.entity_resolution.auditors.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-slate-100">
+                  <p className="text-xs font-bold text-slate-500 mb-1.5">Statutory Auditors</p>
+                  {data.entity_resolution.auditors.map((a, idx) => (
+                    <p key={idx} className="text-xs text-slate-700">
+                      {a.name}{a.firm_reg_no ? ` (FRN: ${a.firm_reg_no})` : ""}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {data.entity_resolution?.subsidiaries && data.entity_resolution.subsidiaries.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-slate-100">
+                  <p className="text-xs font-bold text-slate-500 mb-1.5">
+                    Subsidiaries & Associates ({data.entity_resolution.subsidiaries.length})
+                  </p>
+                  <div className="space-y-1">
+                    {data.entity_resolution.subsidiaries.slice(0, 6).map((sub, idx) => (
+                      <p key={idx} className="text-xs text-slate-700">
+                        {sub.name}{sub.cin ? ` (${sub.cin})` : ""}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
             </SectionCard>
           )}
 
           {mgmt.length > 0 && (
             <SectionCard
-              title="Management Team"
+              title="Directors & Key Management"
               icon={<Users className="w-4 h-4" />}
             >
               <div className="space-y-2">
-                {mgmt.slice(0, 8).map((m, i) => (
+                {mgmt.slice(0, 10).map((m, i) => (
                   <div
                     key={i}
-                    className="flex items-center gap-3 py-1.5 border-b border-slate-50"
+                    className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-50"
                   >
-                    <div className="w-7 h-7 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-xs font-bold">
-                      {m.name?.[0] ?? "?"}
+                    <div className="flex items-center gap-3">
+                      <div className="w-7 h-7 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-xs font-bold">
+                        {m.name?.[0] ?? "?"}
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">
+                          {m.name}
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {m.designation}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold text-slate-800">
-                        {m.name}
-                      </p>
-                      <p className="text-[10px] text-slate-400">
-                        {m.designation}
-                      </p>
-                    </div>
+                    {m.din && (
+                      <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
+                        DIN {m.din}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
