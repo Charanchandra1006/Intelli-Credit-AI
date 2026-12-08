@@ -86,20 +86,23 @@ export default function AnalysisDashboard() {
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
               Credit Analysis Report · {now}
-              {data.decision?.credit_decision && (
-                <span
-                  className={`ml-2 font-semibold
-                  ${
-                    data.decision.credit_decision === "APPROVE"
-                      ? "text-emerald-600"
-                      : data.decision.credit_decision === "REJECT"
-                        ? "text-red-600"
-                        : "text-amber-600"
-                  }`}
-                >
-                  · {data.decision.credit_decision}
-                </span>
-              )}
+              {(data.decision?.credit_decision || data.final_credit_decision) && (() => {
+                const decLabel = (data.decision?.credit_decision || data.final_credit_decision || "").replace("_", " ");
+                return (
+                  <span
+                    className={`ml-2 font-semibold
+                    ${
+                      decLabel === "APPROVE"
+                        ? "text-emerald-600"
+                        : decLabel === "REJECT"
+                          ? "text-red-600"
+                          : "text-amber-600"
+                    }`}
+                  >
+                    · {decLabel}
+                  </span>
+                );
+              })()}
             </p>
           </div>
           <button

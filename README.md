@@ -100,9 +100,9 @@ User (Browser)
 | **External Data Oracles**    | MCA, GST, Litigation, Bank Statement Analyzers   |
 | **Embeddings**               | BAAI/bge-large-en                                |
 | **Vector Database**          | Pinecone (graceful offline fallback)             |
-| **Credit Risk & Stress Test**| XGBoost-style scoring + Macro Stress Testing     |
+| **Credit Risk & Stress Test**| Rule-Based Scorecard (v1) + Macro Stress Testing|
 | **Fraud & Network AI**       | Circular Trading, Corporate Network Mapping      |
-| **Explainability**           | SHAP-inspired ratio-driven factor labels         |
+| **Explainability**           | Rule-based ratio-driven factor labels            |
 | **Web Intelligence**         | Tavily Search API                                |
 | **Frontend**                 | Next.js 14, TypeScript, TailwindCSS, Recharts    |
 
@@ -401,9 +401,9 @@ The frontend polls `GET /progress/{request_id}` every 1.5 seconds during analysi
 | 6    | Analyzing financial sentiment (FinBERT) |
 | 7    | Running deep web intelligence research  |
 | 8    | Building corporate network graph        |
-| 9    | Scoring credit risk (ML model)          |
-| 10   | Running fraud/anomaly detection         |
-| 11   | Generating SHAP risk explanations       |
+| 9    | Scoring credit risk (rule-based scorecard) |
+| 10   | Running fraud/anomaly detection            |
+| 11   | Generating risk factor explanations        |
 | 12   | Generating Credit Appraisal Memo        |
 
 ---

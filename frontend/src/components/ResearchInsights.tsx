@@ -44,14 +44,16 @@ export function ResearchInsights({ data }: { data: ResearchResults }) {
             <Scale className="w-4 h-4 text-slate-500" /> Legal Risk Score
           </span>
           <span className="text-sm border px-2 py-0.5 rounded-full font-bold bg-white">
-            {data.aggregate_legal_risk_score.toFixed(2)}
+            {data.aggregate_legal_risk_score != null
+              ? data.aggregate_legal_risk_score.toFixed(2)
+              : "N/A"}
           </span>
         </div>
         <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
           <div
             className="h-full bg-indigo-500"
             style={{
-              width: `${Math.min(data.aggregate_legal_risk_score * 100, 100)}%`,
+              width: `${Math.min((data.aggregate_legal_risk_score ?? 0) * 100, 100)}%`,
             }}
           />
         </div>

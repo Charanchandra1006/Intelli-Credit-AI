@@ -119,7 +119,9 @@ def test_real_analytics_and_unavailable_guards():
     assert MCAAnalyzer().analyze("Test Co")["available"] is False
     assert InsightsProcessor().process("")["available"] is False
     assert ShareholdingParser().parse("")["available"] is False
-    lit = LitigationAnalyzer().analyze("Test Co", external_intelligence={"litigation_cases": 0, "sector_risk": "low"})
+    lit_unavail = LitigationAnalyzer().analyze("Test Co", external_intelligence={"research_available": False})
+    assert lit_unavail["litigation_risk"] == "UNAVAILABLE"
+    lit = LitigationAnalyzer().analyze("Test Co", external_intelligence={"research_available": True, "litigation_cases": 0, "sector_risk": "low"})
     assert lit["litigation_risk"] == "LOW"
 
 
@@ -163,4 +165,77 @@ def test_structured_inputs_and_insights_processor():
     assert neg["available"] is True and neg["insight_risk_adjustment"] == 8
     pos = InsightsProcessor().process("Plant at full capacity with strong order book")
     assert pos["available"] is True and pos["insight_risk_adjustment"] == -4
+
+
+def test_phase0_hardening_ratios_research_dscr_and_upload_validation():
+    import main
+    from risk_models.financial_ratios import FinancialRatioEngine
+    from risk_models.xgboost_model import CreditRiskModel
+    from research_agent.research_engine import ResearchEngine
+
+    # 1. Ratio engine does not fabricate 9% interest or 1.3x EBITDA
+    ratios = FinancialRatioEngine().compute_ratios({
+        "revenue": 1_000_000,
+        "net_profit": 100_000,
+        "total_debt": 500_000,
+        "equity": 500_000,
+        "operating_cash_flow": 120_000,
+    })["financial_ratios"]
+    assert ratios["interest_coverage"] is None
+    assert ratios["ebitda_margin"] is None
+
+    # Derives EBITDA from PBT + Interest + Depreciation when omitted
+    ratios2 = FinancialRatioEngine().compute_ratios({
+        "revenue": 1_000_000,
+        "net_profit": 100_000,
+        "pbt": 140_000,
+        "interest_expense": 50_000,
+        "depreciation": 30_000,
+        "total_debt": 500_000,
+        "equity": 500_000,
+    })["financial_ratios"]
+    assert ratios2["ebitda_margin"] == pytest.approx(0.22)
+    assert ratios2["interest_coverage"] == pytest.approx(4.4)
+
+    # 2. Sanity check catches EBITDA > 1.5x revenue & BS mismatch
+    assert DocumentParser._check_extraction_sanity({"revenue": 100, "ebitda": 200}) != ""
+    assert DocumentParser._check_extraction_sanity({
+        "revenue": 1000, "ebitda": 200, "total_assets": 1000, "total_liabilities": 200, "equity": 200
+    }) != ""
+    assert DocumentParser._check_extraction_sanity({
+        "revenue": 1000, "ebitda": 200, "total_assets": 1000, "total_liabilities": 600, "equity": 400
+    }) == ""
+
+    # 3. DSCR includes existing interest service
+    afford = AffordabilityEngine().compute_affordability(
+        {"requested_loan_amount": 1_000_000, "tenure_months": 60, "interest_rate_percent": 10.0, "collateral_value": 2_000_000},
+        {"ebitda": 1_000_000, "total_debt": 5_000_000, "interest_expense": 500_000},
+    )
+    assert afford["existing_interest_service"] == pytest.approx(500_000)
+    assert afford["dscr"] < 1.5  # ~1.33x including existing interest, not ~3.9x
+
+    # 4. ResearchEngine unavailable never scores placeholders
+    re_engine = ResearchEngine.__new__(ResearchEngine)
+    re_engine.tavily_client = None
+    re_engine.deberta_classifier = None
+    re_engine.finbert_analyzer = None
+    res = re_engine.investigate_company("Test Co")["external_intelligence"]
+    assert res["research_available"] is False
+    assert res["top_news_sources"] == []
+
+    # CreditRiskModel ignores unavailable research and remaps rating/PD cleanly
+    score_res = CreditRiskModel().predict_risk(ratios, {}, res, {})
+    remapped = CreditRiskModel.assign_rating_and_pd(score_res["risk_score"] + 40)
+    assert remapped["credit_rating"] != "AAA"
+
+    # 5. Upload validation: rejects non-%PDF magic bytes and sanitizes traversal names
+    client = TestClient(main.app)
+    bad = client.post(
+        "/analyze-company",
+        data={"company_name": "Bad PDF", "request_id": "badmagic01"},
+        files={"file": ("../../evil.pdf", b"NOT_A_PDF_FILE", "application/pdf")},
+    )
+    assert bad.status_code == 400
+    assert "%PDF" in bad.json()["detail"]
+
 

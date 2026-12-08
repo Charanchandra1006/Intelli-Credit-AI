@@ -46,10 +46,10 @@ const fmtNum = (n: number | undefined | null) => {
 };
 
 const fmtPct = (n: number | undefined | null) =>
-  n !== undefined && n !== null ? `${(n * 100).toFixed(2)}%` : "—";
+  n !== undefined && n !== null && !isNaN(n) ? `${(n * 100).toFixed(2)}%` : "—";
 
 const fmtRatio = (n: number | undefined | null) =>
-  n !== undefined && n !== null ? n.toFixed(2) : "—";
+  n !== undefined && n !== null && !isNaN(n) ? n.toFixed(2) : "—";
 
 function StatusBadge({
   status,
@@ -564,28 +564,81 @@ export function FullDashboard({ data }: { data: CreditAnalysisResult }) {
             <div className="grid grid-cols-2 gap-3">
               <MetricCard
                 label="Litigation Cases"
-                value={String(research.litigation_cases ?? 0)}
-                color={research.litigation_cases > 0 ? "red" : "emerald"}
+                value={
+                  research.research_available === false
+                    ? "Unavailable"
+                    : String(research.litigation_cases ?? 0)
+                }
+                color={
+                  research.research_available === false
+                    ? "slate"
+                    : research.litigation_cases > 0
+                      ? "red"
+                      : "emerald"
+                }
               />
               <MetricCard
                 label="Negative News"
-                value={String(research.negative_news ?? 0)}
-                color={research.negative_news > 3 ? "red" : "slate"}
+                value={
+                  research.research_available === false
+                    ? "Unavailable"
+                    : String(research.negative_news ?? 0)
+                }
+                color={
+                  research.research_available === false
+                    ? "slate"
+                    : research.negative_news > 3
+                      ? "red"
+                      : "slate"
+                }
               />
             </div>
             <MetricCard
               label="Sector Outlook"
-              value={(research.sector_outlook ?? "Unknown")
-                .toString()
-                .toUpperCase()}
+              value={
+                research.research_available === false
+                  ? "UNAVAILABLE"
+                  : (research.sector_outlook ?? "Unknown")
+                      .toString()
+                      .toUpperCase()
+              }
               color={
-                research.sector_outlook === "high"
-                  ? "red"
-                  : research.sector_outlook === "moderate"
-                    ? "amber"
-                    : "emerald"
+                research.research_available === false
+                  ? "slate"
+                  : research.sector_outlook === "high"
+                    ? "red"
+                    : research.sector_outlook === "moderate"
+                      ? "amber"
+                      : "emerald"
               }
             />
+            {research.news_articles && research.news_articles.length > 0 && (
+              <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-2">
+                <p className="text-xs font-bold text-slate-600 mb-1">
+                  Web Intelligence Sources
+                </p>
+                {research.news_articles.slice(0, 4).map((art, idx) => (
+                  <div key={idx} className="text-xs border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                    {art.url ? (
+                      <a
+                        href={art.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-indigo-600 hover:underline block truncate"
+                      >
+                        {art.title || art.url}
+                      </a>
+                    ) : (
+                      <p className="font-semibold text-slate-700">{art.title || "Source"}</p>
+                    )}
+                    {art.published_date && (
+                      <span className="text-[10px] text-slate-400">{art.published_date}</span>
+                    )}
+                    <p className="text-slate-500 line-clamp-2 mt-0.5">{art.snippet}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             {data.top_risk_factors?.length > 0 && (
               <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 space-y-1.5">
                 <p className="text-xs font-bold text-amber-700 mb-2">

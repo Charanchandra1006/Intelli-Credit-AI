@@ -31,11 +31,18 @@ export type FinancialSentiment = {
 };
 
 export type ResearchResults = {
+  research_available?: boolean;
   negative_news: number;
   litigation_cases: number;
   sector_outlook: string;
   retrieved_news: string[];
-  aggregate_legal_risk_score: number;
+  news_articles?: {
+    title: string;
+    url: string;
+    published_date?: string;
+    snippet: string;
+  }[];
+  aggregate_legal_risk_score: number | null;
   active_litigation_detected: boolean;
 };
 
@@ -105,6 +112,7 @@ export type CreditAnalysisResult = {
   cam_report: string;
   credit_rating: string;
   loan_recommendation?: string;
+  final_credit_decision?: string;
   request_id?: string;
   // CAF-enhanced fields
   caf_data?: CAFData;

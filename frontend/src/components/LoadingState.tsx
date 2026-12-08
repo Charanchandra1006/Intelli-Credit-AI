@@ -41,7 +41,7 @@ export function LoadingState() {
           <div className="flex items-center gap-3 text-sm">
             <Loader2 className="w-4 h-4 text-orange-500 animate-spin" />
             <span className="text-slate-700 font-medium">
-              Computing XGBoost default predictions
+              Computing rule-based credit risk score
             </span>
           </div>
           <div className="flex items-center gap-3 text-sm opacity-50">
