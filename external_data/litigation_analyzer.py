@@ -14,14 +14,23 @@ class LitigationAnalyzer:
         intel = external_intelligence or {}
         chunks = retrieved_chunks or []
 
-        web_cases = int(intel.get("litigation_cases") or 0)
-        sector_risk = str(intel.get("sector_risk") or "low").lower()
+        web_available = bool(intel.get("research_available", False))
+        web_cases = int(intel.get("litigation_cases") or 0) if web_available else 0
+        sector_risk = str(intel.get("sector_risk") or "unknown").lower() if web_available else "unknown"
 
         pdf_litigation_mentions = 0
         for ch in chunks:
             txt = str(ch.get("chunk_text", "")).lower()
             if re.search(r'\b(litigation|lawsuit|tribunal|nclt|arbitration|penalty|show cause)\b', txt):
                 pdf_litigation_mentions += 1
+
+        if not web_available and not chunks:
+            return {
+                "available": False,
+                "litigation_cases": 0,
+                "pdf_disclosures": 0,
+                "litigation_risk": "UNAVAILABLE",
+            }
 
         total_mentions = web_cases + pdf_litigation_mentions
         if web_cases >= 3 or sector_risk == "high":
