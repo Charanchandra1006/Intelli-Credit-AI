@@ -193,6 +193,7 @@ def persist_analysis_run(
                 ))
 
         # Store management/directors as Person + Relationship rows (with DIN when resolved)
+        person_by_key: Dict[str, Person] = {}
         directors_src = er.get("directors") or result.get("management") or []
         for member in directors_src:
             m_name = (member.get("name") or "").strip()
@@ -210,6 +211,9 @@ def persist_analysis_run(
                 db.flush()
             elif m_din and not person.din:
                 person.din = m_din
+            person_by_key[m_name.lower()] = person
+            if m_din:
+                person_by_key[str(m_din)] = person
             db.add(Relationship(
                 from_type="person",
                 from_id=person.id,
@@ -325,21 +329,73 @@ def persist_analysis_run(
             web_src = Source(
                 url=url or None,
                 title=art.get("title") or None,
-                published_at=art.get("published_at") or None,
+                published_at=art.get("published_at") or art.get("published_date") or None,
                 snapshot_path=None,
                 hash=art_hash,
             )
             db.add(web_src)
             db.flush()
+
+            ent_type = "company"
+            ent_id = company.id
+            if art.get("entity_type") == "person":
+                p_match = (
+                    (art.get("entity_din") and person_by_key.get(str(art["entity_din"])))
+                    or (art.get("entity_name") and person_by_key.get(str(art["entity_name"]).lower()))
+                )
+                if p_match is not None:
+                    ent_type = "person"
+                    ent_id = p_match.id
+
+            cat = art.get("category") or "adverse_media"
+            sev = art.get("severity") or ("MEDIUM" if (research.get("negative_news") or 0) > 0 else "LOW")
+            conf = float(art.get("entity_match_confidence") or 0.75)
+            db.add(Finding(
+                application_id=app_row.id,
+                entity_type=ent_type,
+                entity_id=ent_id,
+                category=cat,
+                claim=snippet[:500],
+                severity=sev,
+                confidence=conf,
+                source_id=web_src.id,
+            ))
+
+        mca = result.get("mca_filings") or {}
+        for gflag in mca.get("governance_flags") or []:
             db.add(Finding(
                 application_id=app_row.id,
                 entity_type="company",
                 entity_id=company.id,
-                category="adverse_media",
-                claim=snippet[:500],
-                severity="MEDIUM" if (research.get("negative_news") or 0) > 0 else "LOW",
-                confidence=0.75,
-                source_id=web_src.id,
+                category="mca_governance",
+                claim=str(gflag)[:500],
+                severity="HIGH",
+                confidence=0.9,
+                source_id=pdf_src_id,
+            ))
+        for psrc in mca.get("public_registry_sources") or []:
+            p_url = (psrc.get("url") or "").strip()
+            p_snip = (psrc.get("snippet") or "").strip()
+            if not p_snip:
+                continue
+            reg_src = Source(
+                url=p_url or None,
+                title=psrc.get("title") or psrc.get("registry"),
+                published_at=psrc.get("published_date") or None,
+                snapshot_path=None,
+                hash=_sha256_text(f"{p_url}|{p_snip}"),
+            )
+            db.add(reg_src)
+            db.flush()
+            db.add(Finding(
+                application_id=app_row.id,
+                entity_type="company",
+                entity_id=company.id,
+                category="mca_registry",
+                claim=p_snip[:500],
+                severity="LOW",
+                confidence=0.85,
+                source_id=reg_src.id,
             ))
 
         # Store Decision
@@ -431,6 +487,8 @@ def get_application_detail(application_id: int) -> Optional[Dict[str, Any]]:
             src = db.query(Source).filter(Source.id == f.source_id).first() if f.source_id else None
             findings_out.append({
                 "id": f.id,
+                "entity_type": f.entity_type,
+                "entity_id": f.entity_id,
                 "category": f.category,
                 "claim": f.claim,
                 "severity": f.severity,

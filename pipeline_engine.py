@@ -200,13 +200,16 @@ class AIPipelineEngine:
 
             # ── STEP 7: Deep Web Intelligence ─────────────────────────────────
             prog.update(request_id, 7)
-            res_cache_key = f"{company_name}::{entity_res.get('cin') or ''}"
+            res_cache_key = f"{company_name}::{entity_res.get('cin') or ''}::{len(entity_res.get('directors') or [])}"
             if res_cache_key not in self._research_cache:
-                logger.info("STEP 7: Running Tavily web intelligence research...")
+                logger.info("STEP 7: Running Tavily web intelligence & director screening...")
                 self._research_cache[res_cache_key] = self.research_agent.investigate_company(
                     company_name,
                     cin=entity_res.get("cin"),
                     location=entity_res.get("registered_office"),
+                    directors=entity_res.get("directors"),
+                    promoters=entity_res.get("promoters"),
+                    subsidiaries=entity_res.get("subsidiaries"),
                 )
             else:
                 logger.info("STEP 7: Using cached research.")
@@ -307,11 +310,21 @@ class AIPipelineEngine:
                     reconciliation=reconciliation,
                 )
 
-            mca_res = self.mca_analyzer.analyze(company_name)
+            mca_res = self.mca_analyzer.analyze(
+                company_name,
+                cin=entity_res.get("cin"),
+                pan=entity_res.get("pan"),
+                gstin=entity_res.get("gstin"),
+                document_path=document_path,
+                entity_resolution=entity_res,
+                tavily_client=self.research_agent.tavily_client,
+            )
             litigation_res = self.litigation_analyzer.analyze(
                 company_name,
+                directors=entity_res.get("directors"),
                 external_intelligence=external_intell,
                 retrieved_chunks=retrieved_chunks,
+                pdf_disclosures=mca_res.get("pdf_disclosures"),
             )
             shareholding_res = self.shareholding_parser.parse(document_path)
             warning_res = self.early_warning.detect_signals(
@@ -324,6 +337,13 @@ class AIPipelineEngine:
                     "trends": financial_trends.get("financial_trends", {}),
                 },
             )
+            for gflag in mca_res.get("governance_flags") or []:
+                if gflag not in warning_res:
+                    warning_res.append(gflag)
+            for dc in litigation_res.get("director_cases") or []:
+                d_msg = f"Director screening alert ({dc.get('director_name')}): {dc.get('title') or dc.get('forum')}"
+                if d_msg not in warning_res:
+                    warning_res.append(d_msg)
             stress_res = self.stress_testing.simulate(financial_data, affordability=affordability)
             monitor_res = self.early_monitor.monitor(
                 company_name,
@@ -348,6 +368,9 @@ class AIPipelineEngine:
                     fraud_risk=fraud_evaluation,
                     explanation=explanations,
                     loan_recommendation=engine_decision["label"],
+                    entity_resolution=entity_res,
+                    mca_filings=mca_res,
+                    litigation_intelligence=litigation_res,
                 )
             except Exception as cam_err:
                 logger.warning(f"CAM failed ({cam_err}) — using local fallback.")
@@ -382,6 +405,9 @@ class AIPipelineEngine:
                     "sector_outlook":           external_intell.get("sector_risk", "unknown"),
                     "retrieved_news":           external_intell.get("top_news_sources", []),
                     "news_articles":            external_intell.get("news_articles", []),
+                    "tribunal_and_regulatory_hits": external_intell.get("tribunal_and_regulatory_hits", []),
+                    "rating_agency_mentions":   external_intell.get("rating_agency_mentions", []),
+                    "director_screening":       external_intell.get("director_screening", {}),
                     "aggregate_legal_risk_score": round(float(legal_risk_score), 3) if legal_risk_score is not None else None,
                     "active_litigation_detected": external_intell.get("litigation_cases", 0) > 0,
                 },

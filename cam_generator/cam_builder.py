@@ -87,7 +87,8 @@ def _interpret_ic(val) -> str:
 
 def _build_local_cam(company: str, fd: dict, ratios: dict,
                      risk: dict, fraud: dict, intel: dict,
-                     factors: list, recommendation: str) -> str:
+                     factors: list, recommendation: str,
+                     entity_res: dict = None, mca: dict = None, lit_intel: dict = None) -> str:
     """
     Builds a structured local CAM when Gemini is unavailable.
     Plain text, bank-style format.
@@ -98,6 +99,17 @@ def _build_local_cam(company: str, fd: dict, ratios: dict,
     dp = f"{float(risk.get('default_probability', 0)) * 100:.1f}%"
 
     bullets = "\n".join([f"  - {f}" for f in factors]) if factors else "  - No material risk factors identified"
+    er = entity_res or {}
+    mca_d = mca or {}
+    lit_d = lit_intel or {}
+    cin = er.get("cin") or "Not disclosed"
+    auditor_op = mca_d.get("auditor_opinion") or "Not verified"
+    dir_screen = lit_d.get("director_screening") or {}
+    citations = []
+    for c in (lit_d.get("company_cases") or []) + (lit_d.get("regulatory_actions") or []) + (lit_d.get("director_cases") or []):
+        if c.get("url"):
+            citations.append(f"  - [{c.get('forum', 'Source')}] {c.get('title', 'Finding')} ({c.get('url')})")
+    citation_block = "\n".join(citations[:6]) if citations else "  - No external adverse citations recorded"
 
     return f"""CREDIT APPRAISAL MEMORANDUM
 CONFIDENTIAL - FOR CREDIT COMMITTEE USE ONLY
@@ -110,6 +122,7 @@ Prepared by: Intelli-Credit AI Risk Engine
 1. BORROWER OVERVIEW
 ========================================
 Company: {company.upper()}
+CIN: {cin} | Auditor Opinion: {auditor_op} | Directors Screened: {dir_screen.get('screened_count', 0)}
 Analysis Date: {today}
 Report Type: Corporate Credit Appraisal
 
@@ -151,6 +164,8 @@ Fraud Anomaly Flags:    {'; '.join(fraud.get('fraud_flags', [])) or 'None detect
 Sector Risk Level:      {str(intel.get('sector_risk', 'Unknown')).title()}
 Active Litigation:      {intel.get('litigation_cases', 0)} case(s)
 Negative News:          {intel.get('negative_news_count', 0)} mention(s)
+Legal & Registry Citations:
+{citation_block}
 
 ========================================
 5. KEY RISK DRIVERS
@@ -195,7 +210,10 @@ class CAMBuilder:
                      risk_prediction: Dict[str, Any],
                      fraud_risk: Dict[str, Any],
                      explanation: Dict[str, Any],
-                     loan_recommendation: str) -> Dict[str, str]:
+                     loan_recommendation: str,
+                     entity_resolution: Dict[str, Any] = None,
+                     mca_filings: Dict[str, Any] = None,
+                     litigation_intelligence: Dict[str, Any] = None) -> Dict[str, str]:
 
         fd = financial_data.get("financial_data", financial_data)
         ratios = financial_ratios.get("financial_ratios", financial_ratios)
@@ -225,6 +243,19 @@ class CAMBuilder:
         factors = explanation.get("top_risk_factors", [])
         risk_bullets = "\n".join([f"  - {f}" for f in factors]) or "  - No material risk factors identified"
 
+        er = entity_resolution or {}
+        mca_d = mca_filings or {}
+        lit_d = litigation_intelligence or {}
+        dir_screen = lit_d.get("director_screening") or {}
+        legal_citations = []
+        for c in (lit_d.get("company_cases") or []) + (lit_d.get("regulatory_actions") or []) + (lit_d.get("director_cases") or []):
+            if c.get("url"):
+                legal_citations.append(f"  - [{c.get('forum', 'Source')} | {c.get('severity', 'MEDIUM')}] {c.get('title', 'Record')} ({c.get('url')})")
+        for a in (external_intelligence.get("news_articles") or [])[:4]:
+            if a.get("url") and not any(a["url"] in x for x in legal_citations):
+                legal_citations.append(f"  - [{a.get('category', 'news')}] {a.get('title', 'Article')} ({a['url']})")
+        citations_str = "\n".join(legal_citations[:8]) or "  - No external source links retrieved"
+
         today = datetime.date.today().strftime("%d %B %Y")
 
         # Compact, focused prompt — avoids token limit disconnects
@@ -237,8 +268,15 @@ STRICT RULES:
 - Use pipe tables for financial data.
 - Reference specific numbers provided below. Do not invent data.
 
-COMPANY: {company_name.upper()}
+COMPANY: {company_name.upper()} (CIN: {er.get('cin') or 'N/A'} | PAN: {er.get('pan') or 'N/A'})
 DATE: {today}
+
+STATUTORY & DIRECTOR SCREENING:
+  Auditor Opinion: {mca_d.get('auditor_opinion') or 'N/A'} | Going Concern Issue: {mca_d.get('going_concern_uncertainty', False)} | CARO Default: {mca_d.get('caro_default_reported', False)}
+  Directors Screened: {dir_screen.get('screened_count', 0)} | Flagged Directors: {', '.join(dir_screen.get('flagged_directors') or []) or 'None'}
+
+VERIFIED CITATIONS & SOURCES (cite URLs in Section 6 if relevant):
+{citations_str}
 
 FINANCIAL DATA (use exactly as shown):
   Revenue: {rev} | Net Profit: {prof} | Debt: {debt} | Equity: {eq} | OCF: {ocf}
@@ -304,7 +342,10 @@ Write the CAM with these 9 sections in UPPERCASE PLAIN TEXT headings:
             fraud=fraud_risk,
             intel=external_intelligence,
             factors=factors,
-            recommendation=loan_recommendation
+            recommendation=loan_recommendation,
+            entity_res=entity_resolution,
+            mca=mca_filings,
+            lit_intel=litigation_intelligence,
         )
         logger.info("Local structured CAM generated as fallback.")
         return {"cam_report": local_cam}
