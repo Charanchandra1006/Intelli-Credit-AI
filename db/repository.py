@@ -63,6 +63,12 @@ def _get_or_create_company(db, name: str, profile: Optional[Dict[str, Any]] = No
             .first()
         )
     if company:
+        if cin and not company.cin:
+            company.cin = cin
+        if prof.get("pan") and not company.pan:
+            company.pan = prof["pan"]
+        if prof.get("gstin") and not company.gstin:
+            company.gstin = prof["gstin"]
         if prof.get("industry") and prof["industry"] != "Unknown":
             company.industry = prof["industry"]
         if prof.get("headquarters") and prof["headquarters"] != "Unknown":
@@ -98,7 +104,13 @@ def persist_analysis_run(
     """Persist company, application, document, financials, findings, sources, and decision."""
     init_db()
     with get_db() as db:
-        profile = result.get("company_profile") or {}
+        er = result.get("entity_resolution") or {}
+        profile = dict(result.get("company_profile") or {})
+        for k in ("cin", "pan", "gstin", "industry", "year_of_incorporation"):
+            if er.get(k) and not profile.get(k):
+                profile[k] = er[k]
+        if er.get("registered_office") and not profile.get("headquarters"):
+            profile["headquarters"] = er["registered_office"]
         company = _get_or_create_company(db, company_name, profile=profile)
 
         existing_app = db.query(Application).filter(Application.request_id == request_id).first()
@@ -180,16 +192,24 @@ def persist_analysis_run(
                     doc_id=doc_row.id if doc_row else None,
                 ))
 
-        # Store management/directors as Person + Relationship rows
-        for member in result.get("management") or []:
+        # Store management/directors as Person + Relationship rows (with DIN when resolved)
+        directors_src = er.get("directors") or result.get("management") or []
+        for member in directors_src:
             m_name = (member.get("name") or "").strip()
             if not m_name:
                 continue
-            person = db.query(Person).filter(func.lower(Person.name) == m_name.lower()).first()
+            m_din = member.get("din")
+            person = None
+            if m_din:
+                person = db.query(Person).filter(Person.din == m_din).first()
             if not person:
-                person = Person(name=m_name, din=member.get("din"))
+                person = db.query(Person).filter(func.lower(Person.name) == m_name.lower()).first()
+            if not person:
+                person = Person(name=m_name, din=m_din)
                 db.add(person)
                 db.flush()
+            elif m_din and not person.din:
+                person.din = m_din
             db.add(Relationship(
                 from_type="person",
                 from_id=person.id,
@@ -197,6 +217,62 @@ def persist_analysis_run(
                 to_id=company.id,
                 type="director_of",
                 designation=member.get("designation"),
+                source_id=pdf_source.id if pdf_source else None,
+            ))
+
+        # Store Promoters
+        for prom in er.get("promoters") or []:
+            p_name = (prom.get("name") or "").strip()
+            if not p_name:
+                continue
+            p_id_val = prom.get("din_or_cin")
+            if prom.get("type") == "individual":
+                p_row = db.query(Person).filter(func.lower(Person.name) == p_name.lower()).first()
+                if not p_row:
+                    p_row = Person(name=p_name, din=p_id_val if p_id_val and len(p_id_val) == 8 else None)
+                    db.add(p_row)
+                    db.flush()
+                from_t, from_i = "person", p_row.id
+            else:
+                c_row = _get_or_create_company(db, p_name, profile={"cin": p_id_val if p_id_val and len(p_id_val) == 21 else None})
+                from_t, from_i = "company", c_row.id
+            db.add(Relationship(
+                from_type=from_t,
+                from_id=from_i,
+                to_type="company",
+                to_id=company.id,
+                type="promoter_of",
+                source_id=pdf_source.id if pdf_source else None,
+            ))
+
+        # Store Subsidiaries
+        for sub in er.get("subsidiaries") or []:
+            s_name = (sub.get("name") or "").strip()
+            if not s_name:
+                continue
+            sub_co = _get_or_create_company(db, s_name, profile={"cin": sub.get("cin")})
+            db.add(Relationship(
+                from_type="company",
+                from_id=sub_co.id,
+                to_type="company",
+                to_id=company.id,
+                type=sub.get("relationship") or "subsidiary_of",
+                source_id=pdf_source.id if pdf_source else None,
+            ))
+
+        # Store Statutory Auditors
+        for aud in er.get("auditors") or []:
+            a_name = (aud.get("name") or "").strip()
+            if not a_name:
+                continue
+            aud_co = _get_or_create_company(db, a_name, profile={})
+            db.add(Relationship(
+                from_type="company",
+                from_id=aud_co.id,
+                to_type="company",
+                to_id=company.id,
+                type="auditor_of",
+                designation=aud.get("firm_reg_no"),
                 source_id=pdf_source.id if pdf_source else None,
             ))
 

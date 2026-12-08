@@ -396,18 +396,30 @@ async def analyze_caf(
 
         prog.complete(request_id)
 
+        er = pipeline_result.get("entity_resolution") or {}
         profile = dict(caf_result["company_profile"])
         if not profile.get("company_name") or profile["company_name"] == "Unknown":
-            profile["company_name"] = company_name.strip()
+            profile["company_name"] = er.get("legal_name") or company_name.strip()
+        if (not profile.get("industry") or profile["industry"] == "Unknown") and er.get("industry"):
+            profile["industry"] = er["industry"]
+        if (not profile.get("headquarters") or profile["headquarters"] == "Unknown") and er.get("registered_office"):
+            profile["headquarters"] = er["registered_office"]
+        if not profile.get("year_of_incorporation") and er.get("year_of_incorporation"):
+            profile["year_of_incorporation"] = er["year_of_incorporation"]
+        for id_key in ("cin", "pan", "gstin"):
+            if er.get(id_key):
+                profile[id_key] = er[id_key]
+
+        resolved_mgmt = er.get("directors") or caf_result["management"]
 
         final_response = {
             **pipeline_result,
             "request_id":       request_id,
-            # CAF enrichments
+            # CAF enrichments (merged with Phase 2 Entity Resolution)
             "caf_data":         caf_input,
             "company_profile":  profile,
             "segments":         caf_result["segments"],
-            "management":       caf_result["management"],
+            "management":       resolved_mgmt,
             "caf_risk_flags":   caf_result["risk_flags"],
             # Reconciliation + affordability + unified decision
             "reconciliation":   reconciliation_final,

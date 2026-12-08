@@ -1,6 +1,6 @@
 import os
 import logging
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 from ai_models.nlp_models.deberta_classifier import DeBERTaClassifier
 from ai_models.nlp_models.finbert_analysis import FinBERTAnalyzer
@@ -22,22 +22,32 @@ class ResearchEngine:
             except Exception as e:
                 logger.error(f"Failed to config Tavily: {e}")
 
-    def investigate_company(self, company_name: str) -> Dict[str, Any]:
+    def investigate_company(
+        self,
+        company_name: str,
+        cin: Optional[str] = None,
+        location: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Web search via Tavily classified by DeBERTa (legal risk) and FinBERT (sentiment).
+        Disambiguates queries with CIN and registered office city when available.
         Never scores placeholder text when Tavily is offline or returns no results.
         """
-        logger.info(f"Conducting web investigation for company: {company_name}")
+        city = location.split(",")[0].strip() if location else ""
+        anchor = f'"{company_name}" "{cin}"' if cin else (f'"{company_name}" "{city}"' if city and city.lower() != "unknown" else f'"{company_name}"')
+        logger.info(f"Conducting web investigation for entity: {anchor}")
 
         articles: List[Dict[str, str]] = []
         seen_urls = set()
 
         queries = [
-            f"{company_name} financial performance",
-            f"{company_name} lawsuits or litigation",
-            f"{company_name} regulatory investigation",
-            f"{company_name} credit rating",
+            f"{anchor} financial performance",
+            f"{anchor} lawsuits or litigation",
+            f"{anchor} regulatory investigation",
+            f"{anchor} credit rating",
         ]
+
+        core_tokens = [t.lower() for t in company_name.split() if len(t) > 2 and t.lower() not in {"ltd", "limited", "pvt", "private", "inc", "corp"}]
 
         if self.tavily_client:
             logger.info("Executing Tavily searches for web intelligence...")
@@ -48,16 +58,27 @@ class ResearchEngine:
                     )
                     for r in response.get("results", []):
                         content = (r.get("content") or "").strip()
+                        title = (r.get("title") or "").strip()
                         url = (r.get("url") or "").strip()
                         dedup_key = url or content[:120]
-                        if content and dedup_key not in seen_urls:
-                            seen_urls.add(dedup_key)
-                            articles.append({
-                                "title": (r.get("title") or "").strip(),
-                                "url": url,
-                                "published_date": r.get("published_date") or "",
-                                "snippet": content,
-                            })
+                        if not content or dedup_key in seen_urls:
+                            continue
+                        hay = f"{title} {content}".lower()
+                        if cin and cin.lower() in hay:
+                            match_conf = 1.0
+                        elif core_tokens and any(tok in hay for tok in core_tokens):
+                            match_conf = 0.8
+                        else:
+                            # Skip off-entity noise when core company name tokens do not appear
+                            continue
+                        seen_urls.add(dedup_key)
+                        articles.append({
+                            "title": title,
+                            "url": url,
+                            "published_date": r.get("published_date") or "",
+                            "snippet": content,
+                            "entity_match_confidence": match_conf,
+                        })
             except Exception as e:
                 logger.warning(f"Tavily search failed: {e}. Marking web research unavailable.")
                 articles = []

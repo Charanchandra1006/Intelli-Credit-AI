@@ -44,6 +44,7 @@ from risk_models.early_warning_signals import EarlyWarningEngine
 from risk_models.stress_testing_engine import StressTestingEngine
 from corporate_analysis.corporate_network_ai import CorporateNetworkAI
 from monitoring.early_warning_monitor import EarlyWarningMonitor
+from entity_resolution.entity_resolver import EntityResolver
 
 logger = get_logger(__name__)
 
@@ -77,6 +78,7 @@ class AIPipelineEngine:
         self.stress_testing = StressTestingEngine()
         self.corporate_network = CorporateNetworkAI()
         self.early_monitor = EarlyWarningMonitor()
+        self.entity_resolver = EntityResolver()
 
         # Session-level caches — keyed by doc path / company name
         self._doc_cache:      Dict[str, Dict] = {}
@@ -129,10 +131,14 @@ class AIPipelineEngine:
                 logger.info("STEP 3: Validating extracted financial data...")
                 self.doc_parser.validate_financial_data(raw_extracted)
 
-                self._doc_cache[document_path] = {"financial_data": raw_extracted}
+                self._doc_cache[document_path] = {
+                    "financial_data": raw_extracted,
+                    "entity_resolution": self.entity_resolver.resolve(document_path, company_name),
+                }
                 logger.info(f"STEP 3 done: {raw_extracted}")
 
             financial_data = self._doc_cache[document_path]["financial_data"]
+            entity_res = self._doc_cache[document_path].get("entity_resolution") or self.entity_resolver.resolve(document_path, company_name)
 
             # If running in CAF mode, compute reconciliation & affordability from authoritative Step 3 financials
             if caf_data is not None:
@@ -194,17 +200,24 @@ class AIPipelineEngine:
 
             # ── STEP 7: Deep Web Intelligence ─────────────────────────────────
             prog.update(request_id, 7)
-            if company_name not in self._research_cache:
+            res_cache_key = f"{company_name}::{entity_res.get('cin') or ''}"
+            if res_cache_key not in self._research_cache:
                 logger.info("STEP 7: Running Tavily web intelligence research...")
-                self._research_cache[company_name] = self.research_agent.investigate_company(company_name)
+                self._research_cache[res_cache_key] = self.research_agent.investigate_company(
+                    company_name,
+                    cin=entity_res.get("cin"),
+                    location=entity_res.get("registered_office"),
+                )
             else:
                 logger.info("STEP 7: Using cached research.")
 
-            external_intell = self._research_cache[company_name].get("external_intelligence", {})
+            external_intell = self._research_cache[res_cache_key].get("external_intelligence", {})
 
             # ── STEP 8: Corporate Graph ────────────────────────────────────────
             prog.update(request_id, 8)
             network_res = self.corporate_network.analyze_network(company_name, document_path=document_path)
+            if entity_res.get("subsidiaries") and (network_res.get("subsidiaries_mentioned") or 0) == 0:
+                network_res["subsidiaries_mentioned"] = len(entity_res["subsidiaries"])
             corporate_graph_data = self.corporate_graph.map_company_network(
                 company_name,
                 external_intelligence=external_intell,
@@ -345,6 +358,18 @@ class AIPipelineEngine:
             legal_risk_score = external_intell.get("aggregate_legal_risk_score") if research_available else None
 
             result = {
+                # Entity Resolution
+                "entity_resolution": entity_res,
+                "company_profile": {
+                    "company_name": entity_res.get("legal_name") or company_name,
+                    "cin": entity_res.get("cin"),
+                    "pan": entity_res.get("pan"),
+                    "gstin": entity_res.get("gstin"),
+                    "industry": entity_res.get("industry") or "Unknown",
+                    "headquarters": entity_res.get("registered_office") or "Unknown",
+                    "year_of_incorporation": entity_res.get("year_of_incorporation"),
+                },
+                "management": entity_res.get("directors") or [],
                 # Financial extraction
                 "financial_data": financial_data,
                 "financial_ratios": ratios,
